@@ -51,6 +51,10 @@
 
 [![Support on Ko-fi](https://img.shields.io/badge/Support%20on%20Ko--fi-FF5E5B?style=for-the-badge&logo=kofi&logoColor=white)](https://ko-fi.com/t1048)
 
+## ライセンス
+
+[MIT](LICENSE)。同梱して公開している Babylon.js は Apache-2.0。
+
 ## 開発
 
 Babylon.js（Apache-2.0）と TypeScript。素材の絵と音は、すべてプログラムで作っている。
