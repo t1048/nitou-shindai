@@ -267,7 +267,7 @@ export function buildShip(kit: Kit): Ship {
   for (let i = 0; i < 3; i++) {
     const z0 = -18 + i * 5, z1 = z0 + 5; // 入口は船首寄り
     if (i) kit.span('wall', -7, -1.2, Y4, H, z0 - 0.05, z0 + 0.05, S);
-    kit.span('wood', -1.3, -1.2, Y4, H, z0, z1 - 1.5, S); kit.span('wood', -1.3, -1.2, Y4, H, z1 - 0.5, z1, S); kit.span('wood', -1.3, -1.2, Y4 + 2, H, z1 - 1.5, z1 - 0.5);
+    kit.span('wood', -1.3, -1.2, Y4, H, z0, z1 - 1.5, S); kit.span('wood', -1.3, -1.2, Y4, H, z1 - 0.5, Math.min(z1, -3.1), S); kit.span('wood', -1.3, -1.2, Y4 + 2, H, z1 - 1.5, z1 - 0.5);
     zone('dining', 'carpet', -6.9, -1, z0 + 0.1, z1 - 0.1, Y4);
     kit.box('wood', -1.45, Y4 + 1, z1 - 1.52, 0.06, 2, 0.05); kit.box('wood', -1.75, Y4 + 1, z1 - 1.56, 0.9, 1.98, 0.05, S); // 内に開いた扉
     // ベッド・机・灯り

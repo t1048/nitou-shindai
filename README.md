@@ -32,6 +32,7 @@ http://localhost:5184/ を開く。ヘッドホン推奨。20〜30 分ほどを�
 - `node tools/run-through.ts`: 始めから 2 つの結末まで進むか、乗客が追えるか（開発サーバーと Edge が要る。約 10 秒）
 - `node tools/shots.ts [名前の一部]`: 各場所の撮影と、経路が歩けるかの確認（約 1 分）
 - `node tools/holes.ts`: 階段の点検（船の裏側が見える穴、階段の外へ抜けないか）
+- `node tools/holes-all.ts 画像の置き場所`: 船全体の穴の点検
 - `node tools/fps.ts`: 描画の速さ
 
 構成: `src/world`（船・灯り・海）、`src/game`（進行・乗客・文章）、`src/audio.ts`（音の合成）、`src/ui.ts`（画面）、`tools`（確認）。
