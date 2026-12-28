@@ -48,6 +48,9 @@ export class Sound {
     this.tin = c.createGain(); this.tin.gain.value = 0; this.tin.connect(this.master); for (const f of [7350, 7412]) { const o = c.createOscillator(); o.frequency.value = f; const g = c.createGain(); g.gain.value = 0.5; o.connect(g).connect(this.tin); o.start(); }
     for (const k of Object.keys(this.g) as (keyof typeof this.g)[]) this.g[k].gain.value = 0;
   }
+  /** ブラウザに止められていたら動かす */
+  wake(): void { if (this.ctx && this.ctx.state === 'suspended') void this.ctx.resume(); }
+  get blocked(): boolean { return this.ctx?.state === 'suspended'; }
   private impulse(sec: number): AudioBuffer { const c = this.ctx!, n = c.sampleRate * sec, b = c.createBuffer(2, n, c.sampleRate); for (let ch = 0; ch < 2; ch++) { const d = b.getChannelData(ch); let lp = 0; for (let i = 0; i < n; i++) { const t = i / n; lp += (Math.random() * 2 - 1 - lp) * (0.5 - 0.4 * t); d[i] = lp * Math.pow(1 - t, 3.2); } } return b; }
   private loop(type: BiquadFilterType, f: number, q: number, gain: number, out: AudioNode): BiquadFilterNode {
     const c = this.ctx!, s = c.createBufferSource(); s.buffer = this.noise; s.loop = true; const b = c.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; const g = c.createGain(); g.gain.value = gain; s.connect(b).connect(g).connect(out); s.start(0, Math.random() * 4); return b;
@@ -113,7 +116,7 @@ export class Sound {
     const V = [[750, 1200], [300, 2300], [340, 1300], [480, 1900], [500, 900]]; for (let t = 0; t < sec; t += 0.13) { const v = V[Math.random() * 5 | 0], q = t0 + t; o.frequency.setTargetAtTime((deep ? 78 : 172) * (1 + 0.12 * Math.sin(t * 2.2) - (t / sec) * 0.12), q, 0.05); fs[0].frequency.setTargetAtTime(v[0], q, 0.03); fs[1].frequency.setTargetAtTime(v[1], q, 0.03); g.gain.setTargetAtTime(Math.random() < 0.13 ? 0 : 0.42, q, 0.025); }
     g.gain.setTargetAtTime(0, t0 + sec, 0.05); o.start(t0); o.stop(t0 + sec + 0.4);
   }
-  whistle(): void { const c = this.ctx; if (!c) return; const t = c.currentTime, g = c.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.5, t + 0.5); g.gain.setValueAtTime(0.5, t + 5); g.gain.linearRampToValueAtTime(0, t + 6.6); const b = c.createBiquadFilter(); b.type = 'lowpass'; b.frequency.value = 900; g.connect(b); b.connect(this.near); for (const f of [87.3, 110, 130.8, 174.6, 87.9]) { const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(f * 0.93, t); o.frequency.linearRampToValueAtTime(f, t + 0.6); const k = c.createGain(); k.gain.value = 0.3; o.connect(k).connect(g); o.start(t); o.stop(t + 7); } }
+  whistle(): void { const c = this.ctx; if (!c) return; const t = c.currentTime, g = c.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(1.5, t + 0.5); g.gain.setValueAtTime(1.5, t + 5); g.gain.linearRampToValueAtTime(0, t + 6.6); const b = c.createBiquadFilter(); b.type = 'lowpass'; b.frequency.value = 900; g.connect(b); b.connect(this.near); for (const f of [87.3, 110, 130.8, 174.6, 87.9]) { const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(f * 0.93, t); o.frequency.linearRampToValueAtTime(f, t + 0.6); const k = c.createGain(); k.gain.value = 0.3; o.connect(k).connect(g); o.start(t); o.stop(t + 7); } }
   /** 小さな笛 */
   pea(p: Vector3 | null, a = 1): void { if (!this.ctx) return; const o = this.pan(p, 3, this.near); for (let i = 0; i < 26; i++) this.tone('sine', 2650 + (i % 2) * 160, 0.12 * a, 0.05, o, i * 0.034); }
   sting(): void { if (!this.ctx) return; for (const f of [61, 65, 92, 98, 1310, 1390]) this.tone(f > 1000 ? 'sine' : 'sawtooth', f, f > 1000 ? 0.05 : 0.2, 2.6, this.near, 0, f * 0.8, 0.02); this.burst('lowpass', 1200, 1, 0.8, 1.2, this.near, 0, 80); }

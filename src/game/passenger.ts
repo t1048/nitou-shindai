@@ -26,12 +26,12 @@ export function buildPassenger(kit: Kit): { body: Group; head: Group } {
 }
 
 export class Passenger {
-  mode: Mode = 'off'; pos = new Vector3(0, -50, 0); yaw = 0; path: Vector3[] = []; timer = 0; sees = 0; lastSeen = 99; lastPos = new Vector3(); saw = false; hideTarget: Hide | null = null;
+  mode: Mode = 'off'; pos = new Vector3(0, -50, 0); yaw = 0; path: Vector3[] = []; timer = 0; sees = 0; lastSeen = 99; sight = 99; lastPos = new Vector3(); saw = false; hideTarget: Hide | null = null;
   speed = 1.2; hunt = false; blind = 0; onStep: ((p: Vector3) => void) | null = null; onCatch: (() => void) | null = null; onSpot: (() => void) | null = null; onArrive: (() => void) | null = null;
   private world: World; private ship: Ship; private gait = 0; private re = 0; private stuck = 0; private ghost = 0; private body: Group; private head: Group; private shown = 0;
   constructor(world: World, ship: Ship, g: { body: Group; head: Group }) { this.world = world; this.ship = ship; this.body = g.body; this.head = g.head; }
 
-  place(p: Vector3, yaw: number, mode: Mode): void { this.pos.copyFrom(p); this.yaw = yaw; this.mode = mode; this.path = []; this.sees = 0; this.lastSeen = 99; this.timer = 0; this.stuck = 0; this.ghost = 0; this.hideTarget = null; }
+  place(p: Vector3, yaw: number, mode: Mode): void { this.pos.copyFrom(p); this.yaw = yaw; this.mode = mode; this.path = []; this.sees = 0; this.lastSeen = this.sight = 99; this.timer = 0; this.stuck = 0; this.ghost = 0; this.hideTarget = null; }
   off(): void { this.mode = 'off'; this.pos.y = -50; }
   private near(p: Vector3): number { let b = 0, bd = 1e9; this.ship.nodes.forEach((n, i) => { const dy = Math.abs(n.p.y - p.y); if (dy > 2.4) return; let d = Vector3.Distance(n.p, p) + dy * 2; if (this.world.wallBetween(n.p, p)) d += 14; if (d < bd) { bd = d; b = i; } }); return b; }
   /** 最短の経路。動いている機械のそばは通れない */
@@ -56,18 +56,18 @@ export class Passenger {
   leave(from: Vector3): void { this.mode = 'leave'; this.blind = 5; this.hunt = false; this.hideTarget = null; this.sees = 0; this.far(from, 18); }
   hid(h: Hide, d: number): void {
     if (this.mode === 'off' || this.mode === 'stand' || this.mode === 'script' || this.mode === 'leave') return;
-    this.saw = this.mode === 'chase' && this.lastSeen < 1.1;
+    this.saw = this.mode === 'chase' && this.sight < 1.1;
     if (this.mode === 'chase' || this.mode === 'look' || (d < 13 && Math.random() < 0.7)) { this.mode = 'wait'; this.hideTarget = h; this.timer = 0; if (!this.go(h.exit)) this.leave(h.exit); }
   }
   update(dt: number, t: Target): void {
     if (this.mode === 'off') return;
-    const d = Vector3.Distance(this.pos, t.pos); this.blind -= dt; this.lastSeen += dt;
+    const d = Vector3.Distance(this.pos, t.pos); this.blind -= dt; this.lastSeen += dt; this.sight += dt;
     if (this.mode !== 'stand' && this.mode !== 'script') {
       const see = this.blind < 0 && !this.world.safe(t.pos) && this.canSee(t);
-      if (see) { this.sees += dt * (1.9 - d / 11) * (t.light ? 1.3 : 1); if (this.mode === 'chase') { this.lastSeen = 0; this.lastPos.copyFrom(t.pos); } } else this.sees = Math.max(0, this.sees - dt * 0.4);
+      if (see) { this.sight = 0; this.sees += dt * (1.9 - d / 11) * (t.light ? 1.3 : 1); if (this.mode === 'chase') { this.lastSeen = 0; this.lastPos.copyFrom(t.pos); } } else this.sees = Math.max(0, this.sees - dt * 0.4);
       if (see && this.sees > 1 && this.mode !== 'chase') { this.mode = 'chase'; this.lastSeen = 0; this.lastPos.copyFrom(t.pos); this.re = 0; this.onSpot?.(); }
       if (t.running && t.moving && !t.hide && d < 10 && this.blind < 0 && (this.mode === 'wander' || this.mode === 'look') && !this.world.safe(t.pos)) { this.re -= dt; if (this.re < 0) { this.re = 1; this.mode = 'look'; this.timer = 0; this.go(t.pos); } }
-      if (!t.hide && d < 0.95 && Math.abs(this.pos.y - t.pos.y) < 1 && this.mode !== 'leave' && !this.world.safe(t.pos)) { this.onCatch?.(); return; }
+      if (!t.hide && d < 0.95 && Math.abs(this.pos.y - t.pos.y) < 1 && this.mode !== 'leave' && !this.world.safe(t.pos) && !this.world.wallBetween(this.pos, t.pos)) { this.onCatch?.(); return; }
     }
     let sp = 0;
     switch (this.mode) {

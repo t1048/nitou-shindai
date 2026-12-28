@@ -13,10 +13,10 @@ kbd{font:600 14px "Yu Gothic UI",sans-serif;background:#e8e6dc;color:#16191a;bor
 .nohud .obj,.nohud .dot,.nohud .prompt,.nohud .toast,.nohud .bar{display:none}
 .modal{position:absolute;inset:0;display:grid;place-items:center;pointer-events:auto;background:rgba(0,0,0,.5)}
 .sheet{max-height:88vh;overflow:auto}
-.paper .sheet{background:#ded6bd;color:#241f16;padding:30px 40px;width:min(660px,92vw);box-shadow:0 20px 60px #000;font-size:17px;line-height:1.95}.paper h2{margin:0 0 14px;font-size:21px;border-bottom:1px solid #8a7e60;padding-bottom:8px}.paper p{margin:0 0 12px}.map .sheet{width:min(1070px,96vw)}.map canvas{width:100%;display:block}
+.paper .sheet{background:#ded6bd;color:#241f16;padding:30px 40px;width:min(660px,92vw);box-shadow:0 20px 60px #000;font-size:17px;line-height:1.95}.paper h2{margin:0 0 14px;font-size:21px;border-bottom:1px solid #8a7e60;padding-bottom:8px}.paper p{margin:0 0 12px}.map .sheet{width:min(1070px,96vw)}.map h2{display:none}.map .sheet{padding:18px 28px}.map canvas{max-width:100%;max-height:calc(88vh - 90px);display:block;margin:0 auto}
 button{font:600 16px "Yu Gothic UI",sans-serif;padding:9px 26px;border:1px solid currentColor;background:transparent;color:inherit;cursor:pointer;border-radius:3px}button:hover,button:focus-visible{background:#e87a2a;border-color:#e87a2a;color:#140c04;outline:none}
 .title{background:linear-gradient(90deg,rgba(0,0,0,.86),rgba(0,0,0,.25) 65%,transparent);place-items:center start}.title .sheet{padding:0 0 0 8vw;width:min(640px,92vw)}.title h1{font-size:68px;letter-spacing:.14em;margin:0;font-weight:700}.title .lead{opacity:.82;line-height:2;margin:14px 0 26px}.title .row,.pause .row{display:flex;gap:12px;flex-wrap:wrap}
 .keys{margin-top:26px;font-size:14px;line-height:2.1;opacity:.8}
 .pause .sheet{background:#111618;padding:30px 40px;width:min(520px,92vw)}.pause h2{margin:0 0 16px}
-.set{display:grid;gap:10px;margin:20px 0}.set label{display:flex;justify-content:space-between;align-items:center;gap:20px;font-size:15px}.set input[type=range]{width:200px;accent-color:#e87a2a}
+.set{display:grid;gap:10px;margin:20px 0}.set label{display:flex;justify-content:space-between;align-items:center;gap:20px;font-size:15px}.set input:focus-visible{outline:2px solid #e87a2a;outline-offset:3px}.set input[type=range]{width:200px;accent-color:#e87a2a}
 @media(max-width:700px){.title h1{font-size:46px}}

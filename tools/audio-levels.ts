@@ -1,0 +1,12 @@
+/** 場所ごとの音の大きさを測る（聴感の確認ではない）: node tools/audio-levels.ts */
+import { chromium, type Page } from 'playwright-core';
+const b = await chromium.launch({ channel: 'msedge', headless: true, args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
+const open = async (): Promise<Page> => { const p = await b.newPage({ viewport: { width: 1280, height: 720 } }); await p.goto('http://localhost:5184/'); await p.waitForFunction(() => !!(window as any).game, null, { timeout: 60000 }); return p; };
+const level = async (list: [string, number, number, number, number, string?][]): Promise<void> => {
+  const p = await open();
+  for (const [n, x, y, z, hush, fx] of list) console.log(n, await p.evaluate(async ([x, y, z, hush, fx]) => { const g = (window as any).game, s = g.d.sound; if (!g.playing) g.begin(); g.timers = []; g.hide = null; g.pos.set(x, y, z); g.hushForce = hush; await new Promise((r) => setTimeout(r, 2600)); const a = (s.an ??= (() => { const q = s.ctx.createAnalyser(); q.fftSize = 32768; s.master.connect(q); return q; })()); if (fx) s[fx as string](...(fx === 'voice' ? [2, 0] : [null])); await new Promise((r) => setTimeout(r, 900)); const d = new Float32Array(32768); a.getFloatTimeDomainData(d); let pk = 0, sq = 0; for (const v of d) { pk = Math.max(pk, Math.abs(v)); sq += v * v; } const db = (v: number): string => (20 * Math.log10(v + 1e-9)).toFixed(1); return `実効 ${db(Math.sqrt(sq / d.length))} dB / 最大 ${db(pk)} dB`; }, [x, y, z, hush, fx ?? ''] as const));
+  await p.close();
+};
+const shots = async (): Promise<void> => { const p = await open(); await p.evaluate(() => { const g = (window as any).game; g.begin(); g.timers = []; g.d.ui.fade(0, 0); g.d.ui.map(g.d.ship, g.pos); }); await p.waitForTimeout(500); await p.screenshot({ path: 'docs/screenshots/40-map.png' }); await p.evaluate(() => { const g = (window as any).game; g.d.ui.close(); g.hide = null; g.pos.set(-3.9, 3.2, 3.8); g.yaw = -1.57; g.pitch = 0.6; g.s.step = 3; }); await p.waitForTimeout(400); await p.keyboard.press('KeyE'); await p.waitForTimeout(500); await p.screenshot({ path: 'docs/screenshots/41-log.png' }); await p.close(); };
+await Promise.all([level([['寝台の通路', 0, 0, -4, 0], ['機関室', 0, -4.2, -27, 0], ['ロビー', 3, 3.2, 5, 0]]), level([['前部甲板', 2, 3.2, 26, 0], ['静けさ（通路）', 0, 0, -4, 1], ['汽笛', 3, 6.4, 13, 0, 'whistle']]), level([['軋み', 0, 0, -4, 0, 'creak'], ['放送の声', 0, 0, -4, 0, 'voice'], ['恐怖の一撃', 0, 0, -4, 1, 'sting']]), shots()]);
+await b.close();
