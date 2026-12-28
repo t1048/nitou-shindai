@@ -7,7 +7,7 @@ import type { World } from './world.ts';
 export type Mode = 'off' | 'stand' | 'script' | 'wander' | 'look' | 'chase' | 'wait' | 'leave';
 /** 探す動き: come 歩いてくる → stop 前に立って向く → look 覗き込んで探す → done 離れる前に耳を澄ます。found は見つけたとき */
 export type Phase = 'come' | 'stop' | 'look' | 'done' | 'found';
-export interface Target { pos: Vector3; hide: Hide | null; running: boolean; moving: boolean; light: boolean }
+export interface Target { pos: Vector3; hide: Hide | null; running: boolean; moving: boolean; light: boolean; climbing?: boolean }
 
 export function buildPassenger(kit: Kit): { body: Group; head: Group } {
   const O: [number, number, number] = [0.85, 0.26, 0.04], C: [number, number, number] = [0.05, 0.055, 0.065], P: [number, number, number] = [0.5, 0.52, 0.5];
@@ -56,7 +56,7 @@ export class Passenger {
   go(p: Vector3): boolean { const r = this.route(p); if (!r) return false; this.path = r; return true; }
   private far(from: Vector3, min: number): void { const c = this.ship.nodes.filter((n) => Vector3.Distance(n.p, from) > min && !this.world.safe(n.p)); for (let i = 0; i < 6 && c.length; i++) if (this.go(c[Math.floor(Math.random() * c.length)].p)) return; }
   canSee(t: Target): boolean {
-    if (t.hide) return false; const d = Vector3.Distance(this.pos, t.pos); if (d > 15 || Math.abs(this.pos.y - t.pos.y) > 2.2) return false;
+    if (t.hide || t.climbing) return false; const d = Vector3.Distance(this.pos, t.pos); if (d > 15 || Math.abs(this.pos.y - t.pos.y) > 2.2) return false;
     const dx = (t.pos.x - this.pos.x) / d, dz = (t.pos.z - this.pos.z) / d; if (d > 2 && dx * Math.sin(this.yaw) + dz * Math.cos(this.yaw) < 0.15) return false; return !this.world.sightBlocked(this.pos, t.pos);
   }
   /** 目を離して遠くへ行く */
@@ -74,7 +74,7 @@ export class Passenger {
       if (see) { this.sight = 0; this.sees += dt * (1.9 - d / 11) * (t.light ? 1.3 : 1); if (this.mode === 'chase') { this.lastSeen = 0; this.lastPos.copyFrom(t.pos); } } else this.sees = Math.max(0, this.sees - dt * 0.4);
       if (see && this.sees > 1 && this.mode !== 'chase') { this.mode = 'chase'; this.lastSeen = 0; this.lastPos.copyFrom(t.pos); this.re = 0; this.onSpot?.(); }
       if (t.running && t.moving && !t.hide && d < 10 && this.blind < 0 && (this.mode === 'wander' || this.mode === 'look') && !this.world.safe(t.pos)) { this.re -= dt; if (this.re < 0) { this.re = 1; this.mode = 'look'; this.timer = 0; this.go(t.pos); } }
-      if (!t.hide && d < 0.95 && Math.abs(this.pos.y - t.pos.y) < 1 && this.mode !== 'leave' && !this.world.safe(t.pos) && !this.world.wallBetween(this.pos, t.pos)) { this.onCatch?.(); return; }
+      if (!t.hide && !t.climbing && d < 0.95 && Math.abs(this.pos.y - t.pos.y) < 1 && this.mode !== 'leave' && !this.world.safe(t.pos) && !this.world.wallBetween(this.pos, t.pos)) { this.onCatch?.(); return; }
     }
     if (this.mode !== 'stand') { const on = this.leaning || (this.mode === 'wait' && (this.phase === 'look' || this.phase === 'found')); this.lean += ((on ? 1 : 0) - this.lean) * Math.min(1, dt * 2.6); }
     let sp = 0;

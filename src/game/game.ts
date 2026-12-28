@@ -47,7 +47,7 @@ export class Game {
   constructor(d: Deps) {
     this.d = d; const { pax, sound, ship } = d;
     d.world.doors.crew = { x0: -0.5, x1: 0.5, y0: 0, y1: 2, z0: -12.2, z1: -12.1 };
-    d.world.safeAt = (p) => (this.s.aux && p.z < -12.2 && p.y < 0.6 && p.y > -5) || (this.s.comp && p.y > 3 && p.y < 4 && Math.hypot(p.x + 6.6, p.z - 18.6) < 6.5);
+    d.world.safeAt = (p) => this.humming && ((this.s.aux && p.z < -12.2 && p.y < 0.6 && p.y > -5) || (this.s.comp && p.y > 3 && p.y < 4 && Math.hypot(p.x + 6.6, p.z - 18.6) < 6.5));
     pax.onStep = (p) => sound.wet(p); pax.onCatch = () => this.caught(); pax.onSpot = () => { sound.sting(); this.fear = 0.8; this.once('spot', '……こっちを、見た。', '来る。隠れないと。'); }; pax.onArrive = () => sound.breath(pax.pos);
     pax.onSearch = (n) => { const h = pax.hideTarget; if (!h) return; if (h.kind === 'closet') sound.creak(h.door.node.getAbsolutePosition(), n ? 0.7 : 1, 'near'); else sound.cloth(h.front, n ? 0.6 : 1); if (n % 2) sound.breath(pax.pos); };
     this.bindUses(); this.bindInput();
@@ -57,6 +57,8 @@ export class Game {
   }
   private after(t: number, f: () => void): void { this.timers.push({ t, f }); }
   private save(): void { try { localStorage.setItem(KEY, JSON.stringify(this.s)); } catch { /* 保存できない環境でも遊べる */ } }
+  /** 補機と圧縮機が動いているか。汽笛の後は船じゅうの機械が止まり、安全な所がなくなる */
+  private get humming(): boolean { return this.s.step < 6 || this.s.step === 8; }
   private get mine(): Hide { return this.d.ship.hides.find((h) => h.mine)!; }
 
   // ───────── 画面
@@ -75,7 +77,7 @@ export class Game {
   private lock(): void { try { const p = this.d.canvas.requestPointerLock() as unknown as Promise<void> | undefined; p?.catch?.(() => undefined); } catch { /* 画面が前面にないとき */ } }
   /** 今の段階の始まり。いつも寝台で目を覚ます（汽笛のあとだけ船橋から） */
   private wake(): void {
-    const { ui, sound, pax } = this.d; this.applyStep(); this.playing = true; this.busy = false; this.fear = 0; this.hushForce = 0; this.fin.active = false; pax.off(); this.visiting = false; this.peek = 0; this.lung = 1; this.stamina = 1; this.keys.clear();
+    const { ui, sound, pax } = this.d; this.applyStep(); this.playing = true; this.busy = false; this.fear = 0; this.hushForce = 0; this.fin.active = false; pax.off(); this.visiting = false; this.climb = null; this.peek = 0; this.lung = 1; this.stamina = 1; this.keys.clear();
     if (this.s.step === 6) { this.hide = null; this.pos.set(3.2, 6.4, 13.6); this.yaw = Math.PI; this.pitch = 0; this.startHunt(); ui.fade(0, 1); return; }
     const h = this.mine; this.enter(h, true); h.open = h.want = 0; this.yaw = h.yaw - 0.2; this.pitch = 0.12; ui.fade(1, 0); this.after(0.8, () => ui.fade(0, 3.5));
     if (this.s.step === 8) { h.open = h.want = 0; if (this.s.good) pax.place(new Vector3(0, 3.2, 28.6), 0, 'stand'); }
@@ -93,12 +95,12 @@ export class Game {
     KEEPS.forEach((k, i) => { const g = items[k.id], got = s.keeps.includes(k.id); g.node.setEnabled(true); if (got) { const p = ship.spot.shelf; g.node.position.set(p.x - 0.42 + i * 0.17, p.y, p.z); g.node.rotation.y = k.id === 'photo' ? 0 : 0.4; } else g.node.position.copyFrom(ship.spot[k.spot]); this.near.set(g, kit.lightAt(g.node.position)); });
     items.tea.node.setEnabled(st >= 1); items.tea.node.position.set(ship.spot.shelf.x + 0.5, ship.spot.shelf.y, ship.spot.shelf.z);
     this.d.world.doors.crew = this.crewOpen && st >= 4 ? null : { x0: -0.5, x1: 0.5, y0: 0, y1: 2, z0: -12.2, z1: -12.1 }; if (st < 4) this.crewOpen = false;
-    if (s.aux && !this.src.aux) this.src.aux = sound.source('aux', ship.spot.auxSound); if (s.comp && !this.src.comp) this.src.comp = sound.source('comp', ship.spot.comp); if (!s.aux && this.src.aux) { this.src.aux.disconnect(); this.src.aux = null; } if (!s.comp && this.src.comp) { this.src.comp.disconnect(); this.src.comp = null; }
+    const aux = s.aux && this.humming, comp = s.comp && this.humming; if (aux && !this.src.aux) this.src.aux = sound.source('aux', ship.spot.auxSound); if (comp && !this.src.comp) this.src.comp = sound.source('comp', ship.spot.comp); if (!aux && this.src.aux) { this.src.aux.disconnect(); this.src.aux = null; } if (!comp && this.src.comp) { this.src.comp.disconnect(); this.src.comp = null; }
     this.dawn = st === 8 ? 1 : 0;
     ui.objective([
       '四階のロビーへ行き、自動販売機で飲み物を買う', '自分の寝台（三階・17番）に戻って、カーテンを閉める', '', '四階の案内所へ行き、書き置きを読む',
       `船の音を戻す　${s.aux ? '✓' : '・'}機関室の2号補機　${s.comp ? '✓' : '・'}甲板の空気圧縮機${s.fuse || s.comp ? '' : '（ヒューズは食堂の配膳台）'}`,
-      '船橋へ上がり、汽笛を鳴らす（外階段は右舷の甲板）', '自分の寝台（三階・17番）へ戻る。急いで', '朝まで、カーテンを守る', '前部甲板へ出て、港を見る'][st]);
+      '船橋へ上がり、汽笛を鳴らす（外階段は左右の甲板）', '自分の寝台（三階・17番）へ戻る。急いで', '朝まで、カーテンを守る', '前部甲板へ出て、港を見る'][st]);
   }
   private setStep(n: number): void { this.s.step = n; this.save(); this.applyStep(); }
 
@@ -110,6 +112,8 @@ export class Game {
     add(sp.vend, () => (s().step === 0 ? 'お茶を買う（百円）' : 'お茶は、もう買ってある'), () => { if (s().step !== 0) return; sound.can(sp.vend); this.setStep(1); ui.toast('温かいお茶'); this.after(2.2, () => this.firstSight()); });
     add(sp.log, () => (s().step >= 3 ? '書き置きを読む' : '案内所の日誌'), () => { if (s().step < 3) { ui.say('航海日誌だ。勝手に読むものではない。'); return; } ui.read('事務長の書き置き', LOG, () => { this.lock(); if (this.s.step === 3) { this.setStep(4); ui.toast('機関室の鍵'); this.after(1, () => { sound.lampOff(sp.tv); this.flick = 1.2; }); this.after(2.6, () => ui.say('……さっきの、あれのことか。', '船の音を戻せば、来られない。……やるしかない。')); this.after(14, () => { if (this.s.step === 4 && this.d.pax.mode === 'off') this.roam(); }); } }); });
     add(sp.crewDoor, () => (this.crewOpen ? null : s().step >= 4 ? '鍵を開ける' : '関係者以外立入禁止'), () => { if (s().step < 4) { sound.knock(sp.crewDoor); ui.say('鍵が掛かっている。奥から、機関の音がする。'); return; } this.crewOpen = true; this.d.world.doors.crew = null; sound.door(sp.crewDoor, true); });
+    add(sp.ladderLow, () => '非常はしごを上る（後部甲板へ）', () => this.startClimb(true), 1.8);
+    add(sp.ladderUp, () => (s().step >= 4 && this.crewOpen ? '非常はしごを下りる（機関室へ）' : '機関室の非常口'), () => { if (s().step >= 4 && this.crewOpen) this.startClimb(false); else { sound.knock(sp.ladderUp); ui.say('内側から、留め金が掛かっている。'); } }, 2);
     add(sp.fuse, () => (s().fuse || s().comp || s().step < 4 ? null : '予備のヒューズを取る'), () => { s().fuse = true; this.save(); this.applyStep(); sound.click(); ui.toast('ヒューズ'); });
     add(sp.aux, () => (s().step < 4 || s().aux ? null : '2号補機を始動する（長押し）'), () => { s().aux = true; this.machine('2号補機が回りだした。ここには、もう来られない。'); }, 2, 3.2);
     add(sp.comp, () => (s().step < 4 || s().comp ? null : s().fuse ? 'ヒューズを替えて始動する（長押し）' : 'ヒューズが飛んでいる'), () => { if (!s().fuse) { ui.say('予備のヒューズが要る。食堂の配膳台だ。'); return; } s().comp = true; this.machine('圧縮機が動きだした。この周りは、もう静かにならない。'); }, 2, 3.2);
@@ -206,13 +210,14 @@ export class Game {
       const k = this.keys; if (k.has('KeyW') || k.has('ArrowUp')) this.move.y++; if (k.has('KeyS') || k.has('ArrowDown')) this.move.y--; if (k.has('KeyD') || k.has('ArrowRight')) this.move.x++; if (k.has('KeyA') || k.has('ArrowLeft')) this.move.x--; if (k.has('ShiftLeft') || k.has('ShiftRight')) this.run = true;
       const l = Math.hypot(this.move.x, this.move.y), frozen = this.busy && (this.s.step === 7 || this.fear > 0.5); let moving = false;
       const fl = world.floor(this.pos.x, this.pos.z, this.pos.y); if (fl) this.area = this.hide ? this.hideArea() : fl.zone.area;
-      if (!this.hide && l > 0.05 && !frozen) {
+      if (this.climb) this.runClimb(dt);
+      if (!this.hide && !this.climb && l > 0.05 && !frozen) {
         const run = this.run && !this.tired && l > 0.5; const sp = (run ? 3.9 : 2.1) * Math.min(1, l), m = this.move, sn = Math.sin(this.yaw), cs = Math.cos(this.yaw), ox = this.pos.x, oz = this.pos.z; world.slide(this.pos, ((m.x * cs + m.y * sn) / l) * sp * dt, ((-m.x * sn + m.y * cs) / l) * sp * dt, 0.24);
         const mv = Math.hypot(this.pos.x - ox, this.pos.z - oz); moving = mv > 0.001; this.gait += mv; this.bob += mv; if (this.gait > (run ? 1.05 : 0.72)) { this.gait = 0; sound.step(fl?.zone.surf ?? 'lino', run); }
         this.stamina = clamp(this.stamina + (run ? -dt / (this.s.step === 6 ? 16 : 7) : dt / 9)); if (this.stamina <= 0) { this.tired = true; } if (this.tired && this.stamina > 0.35) this.tired = false; this.run = run;
       } else { this.stamina = clamp(this.stamina + dt / 5); this.run = false; if (this.stamina > 0.35) this.tired = false; }
       if (this.s.step === 6 && pax.mode === 'wander' && !this.hide && pax.blind < 0) { pax.mode = 'chase'; pax.hunt = true; }
-      pax.update(dt, { pos: this.pos, hide: this.hide, running: this.run, moving, light: this.light }); if (!this.fin.active) this.interact(dt);
+      const cl = this.climb; pax.update(dt, { pos: cl ? ship.spot[cl.up === cl.t > 1.7 ? 'climbUp' : 'climbLow'] : this.pos, hide: this.hide, running: this.run, moving, light: this.light, climbing: !!cl }); if (!this.fin.active) this.interact(dt);
       if (this.fin.active) this.runFinale(dt, k.has('KeyE'));
       if (this.s.step === 8 && !this.hide && this.pos.z > 21) this.ending();
       if (this.figure > 0 && pax.mode === 'stand') { this.figure -= dt; const dx = pax.pos.x - this.pos.x, dz = pax.pos.z - this.pos.z, dd = Math.hypot(dx, dz); if ((dx * Math.sin(this.yaw) + dz * Math.cos(this.yaw)) / dd > 0.86 && !world.sightBlocked(pax.pos, this.pos) && !this.figSeen) { this.figSeen = true; this.figure = Math.min(this.figure, 3.2); ui.clearSay(); ui.say('……え？', '誰か、立って……'); } if (dd < 3.2) this.figure = 0; if (this.figure <= 0) { this.flick = 0.9; sound.lampOff(null); this.after(0.35, () => { pax.off(); this.hushForce = 0; if (this.src.tv) this.src.tv.gain.value = 1; }); this.after(1.2, () => { ui.clearSay(); if (this.figSeen) ui.say('なんだ、今の……。', '人、だったよな。……消えた？', '疲れているんだ。寝台に、戻ろう。'); else ui.say('なんだ、今の……。', '音が、全部消えた。足音だけが、して。', '気味が悪い。寝台に、戻ろう。'); }); } }
@@ -226,6 +231,7 @@ export class Game {
   private hideArea(): Area { return this.hide!.door.area; }
   private interact(dt: number): void {
     const { ui, pax, sound, world } = this.d, k = this.keys; const e = k.has('KeyE'), edge = e && !this.held; this.held = e;
+    if (this.climb) { ui.setPrompt(''); ui.setBar(null); return; }
     if (this.busy) { ui.setPrompt(this.visiting ? this.peekHint() : ''); ui.setBar(null); if (this.visiting && this.peek > 0.8 && pax.leaning) this.once('face', '……顔が、見えない。'); return; }
     if (this.hide) {
       const h = this.hide, here = pax.mode === 'wait' && pax.hideTarget === h, dist = Vector3.Distance(pax.pos, h.front), near = here && dist < 7, look = here && pax.searching;
@@ -266,9 +272,19 @@ export class Game {
     // 動く物
     for (const h of ship.hides) { if (!this.fin.active || h !== this.mine) h.open += (h.want - h.open) * Math.min(1, dt * 7); if (h.kind === 'curtain') { const gap = h.slit * 0.42, r = h.door.node.rotation.y; h.door.node.scaling.x = (0.13 + 0.87 * (1 - h.open)) * (1 - gap / h.width); h.door.node.position.copyFrom(h.base); if (h.peek?.hinge) { h.door.node.position.x += Math.cos(r) * gap; h.door.node.position.z -= Math.sin(r) * gap; } h.door.node.rotation.x = Math.sin(t * 0.52 + 0.4) * 0.016 * sw; } else h.door.node.rotation.y = h.yaw - h.open * 1.9; }
     this.crewT += ((this.crewOpen ? 1 : 0) - this.crewT) * Math.min(1, dt * 3); kit.groups.get('crewDoor')!.node.rotation.y = this.crewT * 1.45; const dn = Math.hypot(this.pos.x - 4.6, this.pos.z - 16) < 2.1 && this.pos.y > 3 && this.pos.y < 4 ? 1 : 0; if (dn !== this.doorWas) { this.doorWas = dn; if (this.playing && dn) sound.door(ship.spot.deckDoor, true); } this.doorT += (dn - this.doorT) * Math.min(1, dt * 4); kit.groups.get('deckDoor')!.node.rotation.y = -this.doorT * 1.75;
-    this.spinV += eng * dt * 9; for (const g of ship.spin) g.node.rotation.z = g.name === 'fan' ? (this.s.comp ? t * 22 : 0) : this.spinV; ship.rock.forEach((g, i) => { g.node.rotation.z = Math.sin(this.spinV * 1.0 + i * 0.785 * 3) * 0.17; }); for (const { g, k } of ship.sway) g.node.rotation.z = -roll * k * 1.6;
-    const low = this.pos.y < 1.7 || (this.hide !== null && this.area === 'cabin'); kit.groups.get('deck')!.node.setEnabled(!low); pax.draw(t); this.d.sea.update(cam.position, t, this.dawn, roll, pit, !low); void sea; void out;
+    this.spinV += eng * dt * 9; for (const g of ship.spin) g.node.rotation.z = g.name === 'fan' ? (this.s.comp && this.humming ? t * 22 : 0) : this.spinV; ship.rock.forEach((g, i) => { g.node.rotation.z = Math.sin(this.spinV * 1.0 + i * 0.785 * 3) * 0.17; }); for (const { g, k } of ship.sway) g.node.rotation.z = -roll * k * 1.6;
+    { const c = this.climb, q = c ? (c.up ? c.t : 3.4 - c.t) : 0; this.hatch += ((q > 1.9 ? 1 : 0) - this.hatch) * Math.min(1, dt * 7); kit.groups.get('hatch')!.node.rotation.z = this.hatch * 1.9; } const low = (this.pos.y < 1.7 && !this.climb) || (this.hide !== null && this.area === 'cabin'); kit.groups.get('deck')!.node.setEnabled(!low); pax.draw(t); this.d.sea.update(cam.position, t, this.dawn, roll, pit, !low); void sea; void out;
     sound.volume = this.d.ui.settings.volume; sound.update(dt, cam.position, f, this.area, this.hush, roll, inside, this.paused);
+  }
+  /** 非常はしご。乗客は上ってこられない */
+  private climb: { t: number; up: boolean; rung: number; from: Vector3 } | null = null; private hatch = 0;
+  private startClimb(up: boolean): void { this.climb = { t: 0, up, rung: 0, from: this.pos.clone() }; this.light = false; if (!up) this.d.sound.door(this.d.ship.spot.ladderUp, true); }
+  private runClimb(dt: number): void {
+    const c = this.climb!, { ship, sound } = this.d, lo = ship.spot.climbLow, hi = ship.spot.climbUp, T = 3.4; const was = c.t; c.t += dt; const q = c.up ? c.t : T - c.t, k = clamp((q - 0.2) / 2.6);
+    if (c.up && was < 2 && c.t >= 2) sound.door(ship.spot.ladderUp, true); this.pos.set(lo.x + (hi.x - lo.x) * clamp((q - 2.8) / 0.6), lo.y + (hi.y + 0.35 - lo.y) * k - 0.35 * clamp((q - 3) / 0.4), lo.z);
+    if (c.t < 0.4) Vector3.LerpToRef(c.from, this.pos, c.t / 0.4, this.pos);
+    c.rung += dt; if (c.rung > 0.36) { c.rung = 0; sound.step('steel', false); }
+    if (c.t >= T) { this.pos.copyFrom(c.up ? hi : lo); this.climb = null; }
   }
   /** 初めて起きたときだけ、主人公が言う */
   private told = new Set<string>();

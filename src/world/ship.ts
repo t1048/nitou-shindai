@@ -34,6 +34,22 @@ export function buildShip(kit: Kit): Ship {
   const hide = (id: string, kind: Hide['kind'], label: string, cam: V3, yaw: number, exit: V3, door: Group, front: V3, peek: { cam: V3; hinge: boolean; width: number } | null, mine = false): void => {
     hides.push({ id, kind, label, cam: new Vector3(...kit.tp(...cam)), yaw: yaw + kit.yaw(), exit: new Vector3(...kit.tp(...exit)), door, open: 1, want: 1, mine, front: new Vector3(...kit.tp(...front)), peek: peek && { cam: new Vector3(...kit.tp(...peek.cam)), yaw: kit.yaw(), hinge: peek.hinge }, slit: 0, base: door.node.position.clone(), width: peek?.width ?? 1 });
   };
+  /** 羽板の戸の物入れ。背が原点の壁に付き、+z を向く。coat = 中に掛かった服 */
+  const locker = (id: string, area: Area, label: string, x: number, y: number, z: number, ry: number, mat = 'wood', tint: V3 = [1, 1, 1]): void => kit.at(x, y, z, ry, () => {
+    const o = { tint, occ: false };
+    kit.box(mat, 0, 1.05, 0.015, 1.1, 2.1, 0.02, o); kit.box(mat, -0.55, 1.05, 0.38, 0.04, 2.1, 0.76, { tint }); kit.box(mat, 0.55, 1.05, 0.38, 0.04, 2.1, 0.76, { tint }); kit.box(mat, 0, 2.1, 0.38, 1.14, 0.05, 0.78, { tint }); kit.rod('steel', [-0.53, 1.9, 0.35], [0.53, 1.9, 0.35], 0.015);
+    for (const q of [-0.42, -0.36]) kit.box('cloth', q, 1.35, 0.3, 0.04, 0.95, 0.42, { tint: mat === 'wood' ? [0.16, 0.17, 0.2] : [0.85, 0.26, 0.04], occ: false });
+    const a = kit.tp(-0.57, 0, 0), b = kit.tp(0.57, 0, 0.78); kit.block(Math.min(a[0], b[0]), Math.max(a[0], b[0]), y, y + 2.1, Math.min(a[2], b[2]), Math.max(a[2], b[2]));
+    const d = mover(`door-${id}`, area, -0.54, 0.02, 0.77, 0, () => { for (const q of [0.03, 1.05]) kit.box(mat, q, 1.02, 0, 0.07, 2.04, 0.04, { tint }); for (const q of [0.05, 2.0]) kit.box(mat, 0.54, q, 0, 1.05, 0.1, 0.04, { tint }); kit.box(mat, 0.54, 1.02, 0, 0.05, 2.0, 0.035, { tint }); for (let j = 0; j < 30; j++) kit.box(mat, 0.54, 0.13 + j * 0.062, 0, 1.0, 0.03, 0.022, { rx: 0.45, cell: 0.3, tint }); });
+    hide(id, 'closet', label, [0.12, 1.5, 0.3], 0, [0, 0, 1.35], d, [0.1, 0, 1.5], null);
+  });
+  /** カーテン付きの簡易寝台。長さ 2.1（+x）、口は +z */
+  const cot = (id: string, area: Area, label: string, x: number, y: number, z: number, ry: number): void => kit.at(x, y, z, ry, () => {
+    kit.box('steel', 1.05, 0.35, 0.45, 2.1, 0.08, 0.9, S); kit.box('sheet', 1.05, 0.43, 0.45, 2, 0.1, 0.8); for (const q of [-0.02, 2.12]) kit.box('steel', q, 0.9, 0.45, 0.04, 1.8, 0.9); kit.box('steel', 1.05, 1.8, 0.45, 2.2, 0.04, 0.95);
+    const a = kit.tp(-0.05, 0, 0), b = kit.tp(2.15, 0, 0.92); kit.block(Math.min(a[0], b[0]), Math.max(a[0], b[0]), y, y + 1.8, Math.min(a[2], b[2]), Math.max(a[2], b[2]));
+    const d = mover(`door-${id}`, area, 2.08, 0.4, 0.95, Math.PI, () => kit.cloth('curtain', 0, 2.06, 0, 1.36, 0, 9, [0.5, 0.6, 0.6]));
+    hide(id, 'curtain', label, [1.6, 1.05, 0.4], -Math.PI / 2 + 0.3, [1.05, 0, 1.5], d, [1.75, 0, 1.55], { cam: [1.87, 1.05, 0.74], hinge: true, width: 2.06 });
+  });
   const LAMP: V3 = [0.93, 1, 0.95], WARM: V3 = [1, 0.74, 0.42], SOD: V3 = [1, 0.62, 0.26];
   /** 天井の蛍光灯 */
   const tube = (x: number, y: number, z: number, lx: number, lz: number, i: number, r: number, c = LAMP): void => {
@@ -95,7 +111,7 @@ export function buildShip(kit: Kit): Ship {
     const z = BAY(k), ox = s > 0 ? 1.15 : -3.25;
     zone('cabin', 'carpet', s > 0 ? 0.9 : -4.1, s > 0 ? 4.1 : -0.9, z + 0.95, z + 2.05, 0);
     kit.at(ox, 0, z + 0.05, 0, () => bunk(no, s > 0 && k === 3 ? 'mine' : undefined, s > 0 && k === 3)); no += 2;
-    kit.at(ox + 2.1, 0, z + 2.95, Math.PI, () => bunk(no, (s < 0 && k === 1) || (s > 0 && k === 5) ? `berth${no}` : undefined)); no += 2;
+    kit.at(ox + 2.1, 0, z + 2.95, Math.PI, () => bunk(no, s < 0 || k !== 3 ? `berth${no}` : undefined)); no += 2;
     // 突き当たりの丸窓と小物
     const wx = s * 4.19;
     kit.cyl('steel', wx, 1.45, z + 1.5, 0.24, 0.24, 0.05, 'x'); kit.cyl('dark', wx - s * 0.02, 1.45, z + 1.5, 0.18, 0.18, 0.05, 'x');
@@ -121,7 +137,7 @@ export function buildShip(kit: Kit): Ship {
 
   // ───────── 機関室
   zone('engine', 'steel', -6.6, 6.6, -36.6, -19, YE);
-  kit.span('plate', -7, 7, YE - 0.2, YE, -37, -19); kit.span('steel', -7, 7, 2.6, 2.8, -37, -19);
+  kit.span('plate', -7, 7, YE - 0.2, YE, -37, -19); for (const [x0, x1, z0, z1] of [[-7, 7, -24.8, -19], [-7, 7, -37, -25.8], [-7, -5.4, -25.8, -24.8], [-4.3, 7, -25.8, -24.8]]) kit.span('steel', x0, x1, 2.6, 2.8, z0, z1);
   kit.span('steel', -7.1, -7, YE, 2.6, -37, -19, S); kit.span('steel', 7, 7.1, YE, 2.6, -37, -19, S); kit.span('steel', -7, 7, YE, 2.6, -37.1, -37, S);
   kit.span('steel', -7, -1.1, YE, 2.6, -19, -18.9, S); kit.span('steel', 1.1, 7, YE, 2.6, -19, -18.9, S);
   for (let z = -36; z < -19; z += 2.4) for (const s of [-1, 1]) kit.box('steel', s * 6.9, -0.8, z, 0.2, 6.8, 0.14, { occ: false });
@@ -151,12 +167,7 @@ export function buildShip(kit: Kit): Ship {
   // 作業台と、当直の仮眠寝台
   kit.box('wood', 6.4, YE + 0.85, -26, 0.9, 0.08, 2.6, S); kit.block(5.95, 6.9, YE, YE + 0.9, -27.3, -24.7); for (let i = 0; i < 9; i++) kit.rod('steel', [6.94, YE + 1.3, -27 + i * 0.26], [6.94, YE + 1.55 + (i % 3) * 0.08, -27 + i * 0.26], 0.018);
   kit.box('vinyl', 6.4, YE + 0.99, -25.2, 0.4, 0.2, 0.3, { tint: [0.7, 0.1, 0.08] }); mark('watch', 6.3, YE + 0.93, -26.4);
-  kit.at(-6.85, YE, -21.2, Math.PI / 2, () => {
-    kit.box('steel', 1.05, 0.35, 0.45, 2.1, 0.08, 0.9, S); kit.box('sheet', 1.05, 0.43, 0.45, 2, 0.1, 0.8); for (const x of [-0.02, 2.12]) kit.box('steel', x, 0.9, 0.45, 0.04, 1.8, 0.9); kit.box('steel', 1.05, 1.8, 0.45, 2.2, 0.04, 0.95);
-    kit.block(-6.85, -5.93, YE, YE + 1.8, -23.35, -21.15);
-    const d = mover('door-cot', 'engine', 2.08, 0.4, 0.95, Math.PI, () => kit.cloth('curtain', 0, 2.06, 0, 1.36, 0, 9, [0.5, 0.6, 0.6]));
-    hide('cot', 'curtain', '当直の仮眠寝台', [1.6, 1.05, 0.4], -Math.PI / 2 + 0.3, [1.05, 0, 1.5], d, [1.75, 0, 1.55], { cam: [1.87, 1.05, 0.74], hinge: true, width: 2.06 });
-  });
+  cot('cot', 'engine', '当直の仮眠寝台', -6.85, YE, -21.2, Math.PI / 2);
 
   // ───────── 3階 階段の間・洗面所
   kit.use('cabin');
@@ -174,7 +185,7 @@ export function buildShip(kit: Kit): Ship {
   kit.span('wall', 1.2, 1.3, 0, 2.3, 10, 11.2, S); kit.span('wall', 1.2, 1.3, 0, 2.3, 12.2, 14.2, S); kit.span('wall', 1.2, 4.2, 0, 2.3, 9.95, 10.05, S); kit.span('wall', 1.2, 1.3, 2, 2.3, 11.2, 12.2);
   kit.box('clean', 3.9, 0.8, 12.2, 0.6, 0.12, 3.6); kit.block(3.6, 4.2, 0, 1, 10.4, 14);
   for (let i = 0; i < 4; i++) { const z = 10.9 + i * 0.9; kit.cyl('dark', 3.88, 0.865, z, 0.17, 0.2, 0.02); kit.rod('steel', [4.15, 1.05, z], [3.95, 1.05, z], 0.018); kit.panel('gauge', 4.18, -5, z, 0.1, 0.1, 0); kit.box('clean', 4.18, 1.55, z, 0.02, 0.7, 0.6, { tint: [0.4, 0.48, 0.5] }); }
-  mark('tap', 3.9, 1, 11.8);
+  mark('tap', 3.9, 1, 11.8); locker('mop', 'cabin', '掃除用具入れ', 2.2, 0, 14.2, Math.PI, 'white');
 
   // ───────── 4階 ロビー
   kit.use('lobby'); kit.grids.lobby = { ceil: 5.9, g: [0.7, 0.5, 4.2, 3.4], h: [0.75, 0.12, 1] };
@@ -222,6 +233,7 @@ export function buildShip(kit: Kit): Ship {
   // 売店のシャッター
   kit.span('wall', 5.3, 7, Y4, H, 8.6, 8.7, S); kit.span('wall', 5.3, 7, Y4, H, 13, 13.1, S); kit.block(5.2, 5.4, Y4, H, 8.6, 13.1);
   for (let i = 0; i < 20; i++) kit.box('steel', 5.3 + (i % 2) * 0.02, Y4 + 0.05 + i * 0.11, 10.85, 0.05, 0.1, 4.2, { occ: i % 4 === 0, cell: 0.8 }); kit.box('wall', 5.3, H - 0.25, 10.85, 0.16, 0.5, 4.3); kit.panel('s-shop', 5.21, Y4 + 1.5, 10.85, 1.5, 0.38, -Math.PI / 2);
+  locker('shop', 'lobby', '売店の物入れ', 6.2, Y4, 13.1, 0);
   // 長椅子
   const sofa = (x: number, z: number, ry: number, c: V3): void => kit.at(x, Y4, z, ry, () => { kit.box('vinyl', 0, 0.24, 0, 2.1, 0.3, 0.72, { tint: c, solid: true, cell: 0.3 }); kit.box('vinyl', 0, 0.6, -0.31, 2.1, 0.55, 0.16, { tint: c, solid: true, cell: 0.3 }); for (const s of [-1, 1]) kit.box('wood', s * 1.08, 0.35, 0, 0.08, 0.6, 0.74); });
   const RED: V3 = [0.42, 0.07, 0.06], GRN: V3 = [0.06, 0.24, 0.18];
@@ -247,7 +259,7 @@ export function buildShip(kit: Kit): Ship {
   // ───────── 食堂
   kit.use('dining'); kit.grids.dining = { ceil: 5.9, g: [0.7, 0.5, 4.2, 3.4], h: [0.75, 0.12, 1] };
   zone('dining', 'lino', 0.6, 6.9, -17.9, -3, Y4); kit.span('lino', 0.5, 7, Y4 - 0.15, Y4, -18, -3);
-  side(1, -18, -3); kit.span('wall', -7, 7, Y4, H, -18.1, -18, S);
+  side(1, -18, -3); kit.span('wall', -7, -0.85, Y4, H, -18.1, -18, S); kit.span('wall', 0.15, 7, Y4, H, -18.1, -18, S); kit.span('wall', -0.85, 0.15, Y4 + 2.05, H, -18.1, -18);
   kit.span('wall', 0.5, 0.6, Y4, H, -15, -3.1, S); kit.span('wall', 0.5, 0.6, Y4, H, -18, -16.6, S); kit.span('wall', 0.5, 0.6, Y4 + 2.1, H, -16.6, -15);
   for (let i = 0; i < 3; i++) for (const x of [2.4, 5.4]) {
     const z = -5.6 - i * 2.9; kit.box('clean', x, Y4 + 0.7, z, 1.3, 0.05, 0.8); kit.box('steel', x, Y4 + 0.35, z, 0.1, 0.7, 0.1); kit.block(x - 0.65, x + 0.65, Y4, Y4 + 0.8, z - 0.4, z + 0.4);
@@ -257,7 +269,7 @@ export function buildShip(kit: Kit): Ship {
   ['v-noodle', 'v-noodle', 'v-tea'].forEach((t, i) => { const z = -13.6 + i * 1.1; kit.box('clean', 6.6, Y4 + 0.95, z, 0.7, 1.9, 1.02, { solid: true, tint: [0.9, 0.6, 0.3] }); kit.panel(t, 6.24, Y4 + 0.96, z, 0.96, 1.82, -Math.PI / 2); kit.lamp(5.7, Y4 + 1.2, z, [1, 0.95, 0.85], 0.8, 4); });
   mark('diningSound', 6.4, Y4 + 1, -12.5);
   kit.box('wood', 4, Y4 + 0.5, -16.3, 4, 1, 0.6, S); kit.box('white', 4, Y4 + 1.02, -16.3, 4.1, 0.05, 0.7); kit.box('steel', 3.4, Y4 + 1.2, -16.3, 0.5, 0.32, 0.38); kit.box('steel', 5, Y4 + 1.9, -17.8, 3, 0.05, 0.4); for (let i = 0; i < 8; i++) kit.cyl('white', 3.8 + i * 0.3, Y4 + 2, -17.8, 0.09, 0.11, 0.14);
-  kit.box('steel', 5.2, Y4 + 1.1, -16.3, 0.3, 0.12, 0.2, { tint: [1, 0.8, 0.3] }); mark('fuse', 5.2, Y4 + 1.15, -16.3);
+  kit.box('steel', 5.2, Y4 + 1.1, -16.3, 0.3, 0.12, 0.2, { tint: [1, 0.8, 0.3] }); mark('fuse', 5.2, Y4 + 1.15, -16.3); locker('pantry', 'dining', '食堂の物入れ', 1.35, Y4, -18, 0);
 
   // ───────── 個室（一等）
   kit.use('first', 'dining');
@@ -277,13 +289,7 @@ export function buildShip(kit: Kit): Ship {
     kit.cyl('steel', -6.7, Y4 + 0.85, z1 - 1.15, 0.06, 0.03, 0.25); kit.cyl('warm', -6.7, Y4 + 1.05, z1 - 1.15, 0.13, 0.08, 0.16); kit.lamp(-6.45, Y4 + 1.15, z1 - 1.2, WARM, 1.9, 6);
     if (i !== 1) { kit.box('warm', -4, H - 0.05, z0 + 2.5, 0.35, 0.05, 0.35, { occ: false }); kit.lamp(-4, H - 0.2, z0 + 2.5, WARM, 4.6, 7); }
     // クローゼット（羽板の扉）。廊下側の壁に寄せ、中から部屋が見える
-    kit.at(-1.32, Y4, z0 + 2.9, -Math.PI / 2, () => {
-      kit.box('wood', -0.55, 1.05, 0.38, 0.04, 2.1, 0.76); kit.box('wood', 0.55, 1.05, 0.38, 0.04, 2.1, 0.76); kit.box('wood', 0, 2.1, 0.38, 1.14, 0.05, 0.78); kit.rod('steel', [-0.53, 1.9, 0.35], [0.53, 1.9, 0.35], 0.015);
-      for (const x of [-0.42, -0.36]) { kit.box('cloth', x, 1.35, 0.3, 0.04, 0.95, 0.42, { tint: [0.16, 0.17, 0.2], occ: false }); }
-      const w = kit.tp(0, 0, 0); kit.block(w[0] - 0.78, w[0], Y4, Y4 + 2.1, w[2] - 0.57, w[2] + 0.57);
-      const d = mover(`door-closet${i}`, 'dining', -0.54, 0.02, 0.77, 0, () => { for (const x of [0.03, 1.05]) kit.box('wood', x, 1.02, 0, 0.07, 2.04, 0.04); for (const y of [0.05, 2.0]) kit.box('wood', 0.54, y, 0, 1.05, 0.1, 0.04); kit.box('wood', 0.54, 1.02, 0, 0.05, 2.0, 0.035); for (let j = 0; j < 30; j++) kit.box('wood', 0.54, 0.13 + j * 0.062, 0, 1.0, 0.03, 0.022, { rx: 0.45, cell: 0.3 }); });
-      hide(`closet${i}`, 'closet', 'クローゼット', [0.12, 1.5, 0.3], 0, [0, 0, 1.35], d, [0.1, 0, 1.5], null);
-    });
+    locker(`closet${i}`, 'dining', 'クローゼット', -1.32, Y4, z0 + 2.9, -Math.PI / 2);
     if (i === 0) mark('photo', -6.6, Y4 + 0.74, z1 - 1.75);
   }
 
@@ -294,13 +300,37 @@ export function buildShip(kit: Kit): Ship {
     kit.span('deck', s > 0 ? 7 : -9.5, s > 0 ? 9.5 : -7, Y4 - 0.15, Y4, -18, 16);
     for (let z = -18; z < 16; z += 2) { kit.rod('white', [s * 9.4, Y4, z], [s * 9.4, Y4 + 1.1, z], 0.03); }
     for (const y of [0.4, 0.75, 1.1]) kit.rod('white', [s * 9.4, Y4 + y, -18], [s * 9.4, Y4 + y, 16], y > 1 ? 0.035 : 0.018);
-    kit.span('steel', s > 0 ? 7 : -9.5, s > 0 ? 9.5 : -7, Y4, Y4 + 1.6, -18.1, -18, S);
+    locker(s > 0 ? 'vestR' : 'vestL', 'deck', '救命胴衣の格納庫', s * 7.12, Y4, -10, (s * Math.PI) / 2, 'white');
     for (const z of [-15, -8, 0.6, 9]) { kit.box('warm', s * 7.16, Y4 + 2.2, z, 0.1, 0.16, 0.24, { occ: false }); kit.lamp(s * 7.4, Y4 + 2.2, z, WARM, 2.6, 7); }
     // 救命艇
     for (const z of [-11.5, -4.5]) { kit.ball('vinyl', s * 9.1, Y5 + 0.5, z, 0.95, 0.75, 2.6, [0.95, 0.32, 0.06], 14); for (const d of [-1.8, 1.8]) { kit.rod('white', [s * 7.3, Y4 + 2.7, z + d], [s * 7.6, Y5 + 1.6, z + d], 0.08); kit.rod('white', [s * 7.6, Y5 + 1.6, z + d], [s * 9.1, Y5 + 1.9, z + d], 0.07); kit.rod('steel', [s * 9.1, Y5 + 1.9, z + d], [s * 9.1, Y5 + 1.0, z + d], 0.02); } }
     // 吊った救命浮環
     for (const z of [-6.5, 4.5]) kit.cyl('vinyl', s * 7.16, Y4 + 1.4, z, 0.33, 0.33, 0.08, 'x', { tint: [1, 0.35, 0.1] });
   }
+  // 後部甲板
+  zone('deck', 'steel', -9.1, 9.1, -29.7, -17.7, Y4); const HX = -4.85, HZ = -25.3;
+  for (const [x0, x1, z0, z1] of [[-9.5, 9.5, HZ + 0.5, -18], [-9.5, 9.5, -30, HZ - 0.5], [-9.5, HX - 0.55, HZ - 0.5, HZ + 0.5], [HX + 0.55, 9.5, HZ - 0.5, HZ + 0.5]]) kit.span('deck', x0, x1, Y4 - 0.15, Y4, z0, z1, { cell: 0.45 });
+  kit.span('white', -7.1, -0.85, Y4, Y5, -18.16, -18.1); kit.span('white', 0.15, 7.1, Y4, Y5, -18.16, -18.1); kit.span('white', -0.85, 0.15, Y4 + 2.05, Y5, -18.16, -18.1);
+  for (const s of [-1, 1]) { for (let z = -30; z < -18; z += 2) kit.rod('white', [s * 9.4, Y4, z], [s * 9.4, Y4 + 1.1, z], 0.03); for (const y of [0.4, 0.75, 1.1]) kit.rod('white', [s * 9.4, Y4 + y, -30], [s * 9.4, Y4 + y, -18], y > 1 ? 0.035 : 0.018); }
+  kit.span('white', -9.5, 9.5, Y4, Y4 + 1.25, -30.1, -29.95, S); kit.span('wood', -9.5, 9.5, Y4 + 1.25, Y4 + 1.31, -30.15, -29.9, { occ: false }); kit.span('plate', -9.5, 9.5, 2.85, 3, -40, -30, { cell: 1 }); kit.span('white', -9.5, 9.5, -7, 2.9, -40.1, -40, { cell: 2 });
+  for (const x of [-4, 4]) { kit.box('warm', x, Y4 + 2.35, -18.24, 0.24, 0.16, 0.1, { occ: false }); kit.lamp(x, Y4 + 2.3, -18.5, WARM, 4, 9); }
+  kit.cyl('white', 0, Y4 + 2.2, -29.2, 0.12, 0.08, 4.4); kit.block(-0.2, 0.2, Y4, Y4 + 3, -29.4, -29); kit.box('sodium', 0, Y4 + 4.3, -29, 0.5, 0.2, 0.3, { occ: false }); kit.lamp(0, Y4 + 4.1, -28.5, SOD, 26, 15);
+  // 係船機、膨張式の救命いかだ、通風筒。よけて回れる島になる
+  kit.box('steel', 1.8, Y4 + 0.12, -25, 3, 0.24, 1.6, S); kit.box('machine', 0.7, Y4 + 0.7, -25, 0.6, 0.95, 1.2); kit.cyl('rope', 2, Y4 + 0.85, -25, 0.52, 0.52, 1.3, 'x', { seg: 20 }); for (const x of [1.3, 2.7]) kit.cyl('steel', x, Y4 + 0.85, -25, 0.72, 0.72, 0.07, 'x', { seg: 22 }); kit.block(0.3, 3.3, Y4, Y4 + 1.5, -25.8, -24.2);
+  for (const x of [6.6, 8]) { kit.cyl('white', x, Y4 + 0.65, -28.8, 0.42, 0.42, 1.2, 'x'); kit.block(x - 0.6, x + 0.6, Y4, Y4 + 1.1, -29.25, -28.35); }
+  kit.cyl('white', -7.4, Y4 + 0.9, -21.8, 0.36, 0.36, 1.8); kit.ball('white', -7.4, Y4 + 1.95, -21.75, 0.45, 0.45, 0.45); kit.block(-7.8, -7, Y4, Y4 + 2, -22.2, -21.4);
+  locker('vestA', 'deck', '救命胴衣の格納庫', 3, Y4, -18.17, Math.PI, 'white'); locker('vestF', 'deck', '救命胴衣の格納庫', 1.3, Y4, 16.1, 0, 'white');
+  // 機関室からの非常はしご。ふたは普段閉まっている
+  for (const q of [-0.22, 0.22]) kit.rod('steel', [HX - 0.42, YE, HZ + q], [HX - 0.42, Y4 + 0.1, HZ + q], 0.022, [1, 0.8, 0.2]);
+  for (let y = YE + 0.3; y < Y4; y += 0.3) kit.rod('steel', [HX - 0.42, y, HZ - 0.22], [HX - 0.42, y, HZ + 0.22], 0.016, [1, 0.8, 0.2]);
+  kit.use('engine'); for (const q of [-0.22, 0.22]) kit.rod('steel', [HX - 0.42, YE, HZ + q], [HX - 0.42, 2.9, HZ + q], 0.023, [1, 0.8, 0.2]); for (let y = YE + 0.3; y < 2.9; y += 0.3) kit.rod('steel', [HX - 0.42, y, HZ - 0.22], [HX - 0.42, y, HZ + 0.22], 0.017, [1, 0.8, 0.2]);
+  for (const [g, y0, y1] of [['engine', 2.6, Y4], ['coaming', Y4, Y4 + 0.3]] as const) { kit.use(g, g === 'engine' ? 'engine' : 'deck'); for (const q of [-1, 1]) { kit.span('steel', HX + (q > 0 ? 0.55 : -0.6), HX + (q > 0 ? 0.6 : -0.55), y0, y1, HZ - 0.55, HZ + 0.55); kit.span('steel', HX - 0.6, HX + 0.6, y0, y1, HZ + (q > 0 ? 0.5 : -0.55), HZ + (q > 0 ? 0.55 : -0.5)); } } kit.use('engine');
+  kit.block(HX - 0.5, HX - 0.36, YE, YE + 3, HZ - 0.25, HZ + 0.25); kit.block(HX - 0.6, HX + 0.6, Y4, Y4 + 0.8, HZ - 0.55, HZ + 0.55);
+  kit.box('green', HX - 0.42, YE + 2.3, HZ, 0.04, 0.24, 0.5, { occ: false }); kit.lamp(HX, YE + 2.4, HZ, [0.3, 1, 0.5], 1.8, 5);
+  mover('hatch', 'deck', HX - 0.6, Y4 + 0.33, HZ, 0, () => { kit.box('steel', 0.6, 0, 0, 1.24, 0.06, 1.14, { tint: [1, 0.75, 0.2] }); kit.cyl('steel', 0.95, 0.06, 0, 0.14, 0.14, 0.03, 'y', { tint: [1, 0.3, 0.2] }); });
+  mark('ladderLow', HX - 0.42, YE + 1.4, HZ); mark('ladderUp', HX, Y4 + 0.4, HZ); mark('climbLow', HX + 0.15, YE, HZ); mark('climbUp', HX + 1.15, Y4, HZ);
+  kit.use('deck');
+
   zone('deck', 'steel', -9.1, 9.1, 15.8, 29.5, Y4); zone('deck', 'steel', -7.2, 7.2, 29.4, 33, Y4); zone('deck', 'steel', -4.4, 4.4, 32.9, 35.6, Y4);
   kit.span('deck', -9.5, 9.5, Y4 - 0.15, Y4, 16, 30, { cell: 0.45 }); kit.span('deck', -7.6, 7.6, Y4 - 0.15, Y4, 30, 33.4, { cell: 0.45 }); kit.span('deck', -4.8, 4.8, Y4 - 0.15, Y4, 33.4, 36.4, { cell: 0.45 });
   for (const s of [-1, 1]) {
@@ -332,19 +362,23 @@ export function buildShip(kit: Kit): Ship {
   for (const s of [-1, 1]) kit.span('white', s > 0 ? 9.42 : -9.5, s > 0 ? 9.5 : -9.42, -7, Y4 - 0.1, -40, 27, { cell: 2 });
   // 屋根と煙突
   kit.span('white', -7.1, 7.1, H + 0.1, Y5 - 0.02, -18, 16.1); kit.box('white', 0, Y5 + 2.6, -9, 3.4, 5.2, 4.6); kit.box('dark', 0, Y5 + 5.5, -9, 3.5, 0.8, 4.7); kit.box('vinyl', 0, Y5 + 4.4, -9, 3.44, 0.8, 4.64, { tint: [0.1, 0.2, 0.5] });
-  // 船橋へ上がる外階段（右舷）
+  // 船橋へ上がる外階段（左右の舷に 1 つずつ。上って反対へ下りられる）
   const S5 = (z: number): number => Math.max(Y4, Math.min(Y5, Y4 + ((z - 2) / 5.5) * 3.2));
-  zones.unshift({ x0: 8.35, x1: 9.25, z0: 1.8, z1: 7.7, y: S5, surf: 'steel', area: 'deck' });
-  for (let i = 0; i < 16; i++) { const z = 2 + (i + 0.5) * (5.5 / 16); kit.span('plate', 8.32, 9.3, S5(z), S5(z) + 0.05, z - 0.15, z + 0.12, { occ: false }); }
-  kit.block(8.25, 8.31, Y4, Y4 + 4.3, 2, 7.5); kit.block(8.3, 9.4, Y4, Y4 + 2.7, 7.42, 7.5); for (const x of [8.29, 9.32]) { kit.rod('white', [x, Y4 + 1, 2], [x, Y5 + 1, 7.5], 0.03); kit.rod('steel', [x, Y4, 2], [x, Y5, 7.5], 0.05); }
-  kit.panel('s-bridge', 8.8, Y4 + 2.35, 7.4, 0.8, 0.2, Math.PI); kit.rod('steel', [8.3, Y4 + 2.5, 7.45], [9.3, Y4 + 2.5, 7.45], 0.02);
-  zone('deck', 'steel', 5.1, 9.2, 7.5, 13.9, Y5); kit.span('deck', 7.1, 9.5, Y5 - 0.12, Y5, 7.5, 14); kit.block(9.3, 9.4, Y5, Y5 + 1.2, 7.5, 14); kit.block(5, 9.4, Y5, Y5 + 1.2, 13.95, 14.05); kit.block(5, 8.28, Y5, Y5 + 1.2, 7.4, 7.5);
-  for (const y of [0.4, 0.75, 1.1]) { kit.rod('white', [9.35, Y5 + y, 7.5], [9.35, Y5 + y, 14], 0.022); kit.rod('white', [5, Y5 + y, 14], [9.35, Y5 + y, 14], 0.022); kit.rod('white', [5, Y5 + y, 7.45], [8.28, Y5 + y, 7.45], 0.022); }
-  kit.box('red', 9.3, Y5 + 1.3, 13, 0.1, 0.14, 0.2, { occ: false }); kit.lamp(9, Y5 + 1.3, 13, [0.2, 1, 0.5], 0.9, 4); kit.box('warm', 5.12, Y5 + 2, 9.6, 0.1, 0.14, 0.2, { occ: false }); kit.lamp(5.5, Y5 + 2, 9.6, WARM, 1.8, 6);
+  for (const s of [1, -1]) {
+    const X = (a: number, b: number): [number, number] => (s > 0 ? [a, b] : [-b, -a]);
+    zones.unshift({ x0: X(8.35, 9.25)[0], x1: X(8.35, 9.25)[1], z0: 1.8, z1: 7.7, y: S5, surf: 'steel', area: 'deck' });
+    for (let i = 0; i < 16; i++) { const z = 2 + (i + 0.5) * (5.5 / 16); kit.span('plate', ...X(8.32, 9.3), S5(z), S5(z) + 0.05, z - 0.15, z + 0.12, { occ: false }); }
+    kit.block(...X(8.25, 8.31), Y4, Y4 + 4.3, 2, 7.5); kit.block(...X(8.3, 9.4), Y4, Y4 + 2.7, 7.42, 7.5); for (const x of [8.29, 9.32]) { kit.rod('white', [s * x, Y4 + 1, 2], [s * x, Y5 + 1, 7.5], 0.03); kit.rod('steel', [s * x, Y4, 2], [s * x, Y5, 7.5], 0.05); }
+    kit.panel('s-bridge', s * 8.8, Y4 + 2.35, 7.4, 0.8, 0.2, Math.PI); kit.rod('steel', [s * 8.3, Y4 + 2.5, 7.45], [s * 9.3, Y4 + 2.5, 7.45], 0.02);
+    zone('deck', 'steel', ...X(5.1, 9.2), 7.5, 13.9, Y5); kit.span('deck', ...X(7.1, 9.5), Y5 - 0.12, Y5, 7.5, 14); kit.block(...X(9.3, 9.4), Y5, Y5 + 1.2, 7.5, 14); kit.block(...X(5, 9.4), Y5, Y5 + 1.2, 13.95, 14.05); kit.block(...X(5, 8.28), Y5, Y5 + 1.2, 7.4, 7.5);
+    for (const y of [0.4, 0.75, 1.1]) { kit.rod('white', [s * 9.35, Y5 + y, 7.5], [s * 9.35, Y5 + y, 14], 0.022); kit.rod('white', [s * 5, Y5 + y, 14], [s * 9.35, Y5 + y, 14], 0.022); kit.rod('white', [s * 5, Y5 + y, 7.45], [s * 8.28, Y5 + y, 7.45], 0.022); }
+    kit.box(s > 0 ? 'green' : 'red', s * 9.3, Y5 + 1.3, 13, 0.1, 0.14, 0.2, { occ: false }); kit.lamp(s * 9, Y5 + 1.3, 13, s > 0 ? [0.2, 1, 0.5] : [1, 0.2, 0.15], 0.9, 4); kit.box('warm', s * 5.12, Y5 + 2, 9.6, 0.1, 0.14, 0.2, { occ: false }); kit.lamp(s * 5.5, Y5 + 2, 9.6, WARM, 1.8, 6);
+  }
 
   // ───────── 船橋
-  kit.use('bridge'); zone('bridge', 'lino', -4.9, 5.2, 9.1, 15.3, Y5);
-  kit.span('lino', -5, 5, Y5 - 0.02, Y5 + 0.004, 9, 15.6); kit.span('ceil', -5.2, 5.2, Y5 + 2.3, Y5 + 2.4, 8.9, 15.9); kit.span('white', -5, 5, Y5, Y5 + 2.3, 8.9, 9, S); kit.span('white', -5.1, -5, Y5, Y5 + 2.3, 9, 15.7, S);
+  kit.use('bridge'); zone('bridge', 'lino', -5.2, 5.2, 9.1, 15.3, Y5);
+  kit.span('lino', -5, 5, Y5 - 0.02, Y5 + 0.004, 9, 15.6); kit.span('ceil', -5.2, 5.2, Y5 + 2.3, Y5 + 2.4, 8.9, 15.9); kit.span('white', -5, 5, Y5, Y5 + 2.3, 8.9, 9, S); kit.span('white', -5.1, -5, Y5, Y5 + 2.3, 9, 11, S); kit.span('white', -5.1, -5, Y5, Y5 + 2.3, 12, 15.7, S); kit.span('white', -5.1, -5, Y5 + 2, Y5 + 2.3, 11, 12);
+  cot('settee', 'bridge', '当直の長椅子', 0.1, Y5, 9.02, 0);
   kit.span('white', 5, 5.1, Y5, Y5 + 2.3, 9, 11, S); kit.span('white', 5, 5.1, Y5, Y5 + 2.3, 12, 15.7, S); kit.span('white', 5, 5.1, Y5 + 2, Y5 + 2.3, 11, 12);
   kit.span('white', -5, 5, Y5, Y5 + 0.95, 15.6, 15.7, S); kit.span('white', -5, 5, Y5 + 1.95, Y5 + 2.3, 15.6, 15.7); for (let i = 0; i <= 8; i++) kit.box('white', -5 + i * 1.25, Y5 + 1.45, 15.65, 0.1, 1, 0.1); kit.span('glass', -5, 5, Y5 + 0.95, Y5 + 1.95, 15.64, 15.66, { occ: false, cell: 9 });
   kit.box('steel', 0, Y5 + 0.5, 14.9, 7.4, 1, 0.8, S); kit.box('dark', 0, Y5 + 1.03, 14.8, 7.4, 0.06, 0.9); for (const x of [-2.6, 1.9]) { kit.box('steel', x, Y5 + 1.25, 14.7, 0.6, 0.5, 0.4); kit.panel('radar', x, Y5 + 1.27, 14.49, 0.46, 0.42, Math.PI); kit.lamp(x, Y5 + 1.3, 14.1, [0.3, 1, 0.5], 0.9, 4); }
@@ -369,10 +403,12 @@ export function buildShip(kit: Kit): Ship {
   L('st1', 'f0', 'f1', 'm1', 'm2', 'm3', 'm6', 'm5', 'm4', 'm0', 'f0'); L('m0', 'm1'); L('st1', 'g0', 'g1', 'm4');
   N('d0', 3.7, Y4, -2.6); N('d1', 3.9, Y4, -4); N('d2', 3.9, Y4, -14.6); N('d3', 1.3, Y4, -15.8); L('m3', 'd0', 'd1', 'd2', 'd3'); L('m6', 'd0'); N('k0', -0.35, Y4, -2.6); L('m6', 'k0'); L('m5', 'k0');
   for (let i = 0; i < 3; i++) { const z = -14 + i * 5; N(`k${3 - i}`, -0.35, Y4, z); N(`p${i}`, -3.4, Y4, z + 0.05); L(`k${3 - i}`, `p${i}`); } L('k0', 'k1', 'k2', 'k3'); N('k4', -0.35, Y4, -15.8); L('k3', 'k4', 'd3');
-  for (const [s, c] of [[1, 'x'], [-1, 'y']] as const) { N(`${c}0`, s * 7.8, Y4, s > 0 ? -0.85 : -2.15); N(`${c}1`, s * 8.1, Y4, -16.5); N(`${c}2`, s * 7.7, Y4, 7); N(`${c}3`, s * 8.2, Y4, 16.8); L(`${c}1`, `${c}0`, `${c}2`, `${c}3`); }
-  L('m3', 'x0'); L('m5', 'y0'); N('o0', 4.6, Y4, 17.2); N('o1', 0, Y4, 17.2); N('o2', -4.6, Y4, 17.2); N('o3', 7.2, Y4, 22.4); N('o4', -7.2, Y4, 22.4); N('o5', 2.7, Y4, 27.8); N('o6', -2.7, Y4, 27.8); N('o7', 7, Y4, 27.4); N('o8', -7, Y4, 27.4); N('o9', -6.6, Y4, 20);
+  for (const [s, c] of [[1, 'x'], [-1, 'y']] as const) { N(`${c}0`, s * 7.8, Y4, s > 0 ? -0.85 : -2.15); N(`${c}4`, s * 8.5, Y4, -8); N(`${c}1`, s * 8.5, Y4, -16.5); N(`${c}2`, s * 7.7, Y4, 7); N(`${c}3`, s * 8.2, Y4, 16.8); L(`${c}1`, `${c}4`, `${c}0`, `${c}2`, `${c}3`); }
+  L('m3', 'x0'); L('m5', 'y0'); N('o0', 4.6, Y4, 17.2); N('o1', 0, Y4, 17.9); N('o2', -4.6, Y4, 17.2); N('o3', 7.2, Y4, 22.4); N('o4', -7.2, Y4, 22.4); N('o5', 2.7, Y4, 27.8); N('o6', -2.7, Y4, 27.8); N('o7', 7, Y4, 27.4); N('o8', -7, Y4, 27.4); N('o9', -6.6, Y4, 20);
   L('f1', 'o0', 'o1', 'o2', 'y3'); L('o0', 'x3', 'o3', 'o7', 'o5', 'o6', 'o8', 'o4', 'o9', 'y3');
   N('b0', 8.8, Y4, 1.4); N('b1', 8.8, Y5, 8.2); N('b2', 6.8, Y5, 11.5); N('b3', 3.5, Y5, 11.6); N('b4', -1, Y5, 11.8); L('x0', 'b0', 'b1', 'b2', 'b3', 'b4');
+  N('q0', -8.8, Y4, 1.4); N('q1', -8.8, Y5, 8.2); N('q2', -6.8, Y5, 11.5); N('q3', -3.6, Y5, 11.6); L('y0', 'q0', 'q1', 'q2', 'q3', 'b4');
+  N('a0', -0.35, Y4, -19.8); N('a1', 8.3, Y4, -19.8); N('a2', -8.4, Y4, -19.8); N('a3', 4.6, Y4, -24); N('a4', 4.4, Y4, -27.6); N('a5', -2, Y4, -27.6); N('a6', -1.8, Y4, -23.6); L('k4', 'a0', 'a1', 'x1'); L('a0', 'a2', 'y1'); L('a0', 'a6', 'a5', 'a4', 'a3', 'a0'); L('a3', 'a1'); L('a6', 'a2');
 
   return { zones, hides, nodes, node: (n) => nodes[ix.get(n)!].p, spot, spin, rock, sway };
 }
