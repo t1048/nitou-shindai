@@ -1,0 +1,21 @@
+{
+  "name": "nitou-shindai",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "二等寝台 — 夜行フェリーを歩く一人称ホラー（Babylon.js + TypeScript）",
+  "scripts": {
+    "dev": "vite --open",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "shots": "node tools/shots.ts"
+  },
+  "dependencies": { "@babylonjs/core": "^9.40.0" },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "playwright-core": "^1.66.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}
