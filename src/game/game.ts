@@ -232,7 +232,7 @@ export class Game {
       if (here && pax.phase === 'found') { ui.setPrompt(''); ui.setBar(null); return; }
       if (near) this.once(h.kind, ...(h.kind === 'closet' ? ['……来る。', '覗かれたら、息を止めるんだ。'] : ['……来る。', '開けるな。じっとしていろ。'])); if (this.searched && pax.mode === 'leave') { this.searched = false; this.once('gone', '……行った、のか。', 'なんなんだ、あれは……。'); } if (here) this.searched = pax.phase !== 'come';
       // 目の前にいる間は出ない。出た瞬間に触れて捕まるため
-      const front = here && dist < 1.7; if (edge && !front) { this.exit(); ui.setBar(null); return; } if (edge && this.time - this.dared > 5) { this.dared = this.time; ui.clearSay(); ui.say('……駄目だ。すぐそこに、いる。'); }
+      const front = (here || pax.mode === 'leave') && dist < 1.7; if (edge && !front) { this.exit(); ui.setBar(null); return; } if (edge && this.time - this.dared > 5) { this.dared = this.time; ui.clearSay(); ui.say('……駄目だ。すぐそこに、いる。'); }
       if (h.kind === 'closet') {
         const space = k.has('Space'); if (this.lung <= 0) this.gasp = true; else if (!space || this.lung > 0.35) this.gasp = false; const hold = space && !this.gasp; this.lung = clamp(this.lung + (hold ? -dt / 13 : dt / 5));
         ui.setPrompt(near ? `<kbd>Space</kbd>息を止める${look ? '（覗かれている）' : pax.phase === 'come' ? '（足音が近づいてくる）' : pax.phase === 'stop' ? '（目の前にいる）' : ''}` : '<kbd>E</kbd>出る'); ui.setBar(near || this.lung < 1 ? this.lung : null, hold ? '息を止めている' : this.gasp ? '息が続かない' : '息');
