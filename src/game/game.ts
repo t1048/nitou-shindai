@@ -48,7 +48,8 @@ export class Game {
     this.d = d; const { pax, sound, ship } = d;
     d.world.doors.crew = { x0: -0.5, x1: 0.5, y0: 0, y1: 2, z0: -12.2, z1: -12.1 };
     d.world.safeAt = (p) => (this.s.aux && p.z < -12.2 && p.y < 0.6 && p.y > -5) || (this.s.comp && p.y > 3 && p.y < 4 && Math.hypot(p.x + 6.6, p.z - 18.6) < 6.5);
-    pax.onStep = (p) => sound.wet(p); pax.onCatch = () => this.caught(); pax.onSpot = () => { sound.sting(); this.fear = 0.8; }; pax.onArrive = () => { sound.breath(pax.pos); if (this.hide && this.d.ui.settings) this.after(3.5, () => { if (pax.mode === 'wait') sound.breath(pax.pos); }); };
+    pax.onStep = (p) => sound.wet(p); pax.onCatch = () => this.caught(); pax.onSpot = () => { sound.sting(); this.fear = 0.8; this.once('spot', '……こっちを、見た。', '来る。隠れないと。'); }; pax.onArrive = () => sound.breath(pax.pos);
+    pax.onSearch = (n) => { const h = pax.hideTarget; if (!h) return; if (h.kind === 'closet') sound.creak(h.door.node.getAbsolutePosition(), n ? 0.7 : 1, 'near'); else sound.cloth(h.front, n ? 0.6 : 1); if (n % 2) sound.breath(pax.pos); };
     this.bindUses(); this.bindInput();
     for (const g of d.kit.groups.values()) if (g.mover) this.near.set(g, d.kit.lightAt(g.node.getAbsolutePosition().add(new Vector3(0, 0.3, 0))));
     for (const h of ship.hides) if (h.kind === 'curtain') this.near.set(h.door, d.kit.lightAt(h.exit.add(new Vector3(0, 0.9, 0))));
@@ -74,12 +75,12 @@ export class Game {
   private lock(): void { try { const p = this.d.canvas.requestPointerLock() as unknown as Promise<void> | undefined; p?.catch?.(() => undefined); } catch { /* 画面が前面にないとき */ } }
   /** 今の段階の始まり。いつも寝台で目を覚ます（汽笛のあとだけ船橋から） */
   private wake(): void {
-    const { ui, sound, pax } = this.d; this.applyStep(); this.playing = true; this.busy = false; this.fear = 0; this.hushForce = 0; this.fin.active = false; pax.off(); this.lung = 1; this.stamina = 1; this.keys.clear();
+    const { ui, sound, pax } = this.d; this.applyStep(); this.playing = true; this.busy = false; this.fear = 0; this.hushForce = 0; this.fin.active = false; pax.off(); this.visiting = false; this.peek = 0; this.lung = 1; this.stamina = 1; this.keys.clear();
     if (this.s.step === 6) { this.hide = null; this.pos.set(3.2, 6.4, 13.6); this.yaw = Math.PI; this.pitch = 0; this.startHunt(); ui.fade(0, 1); return; }
     const h = this.mine; this.enter(h, true); h.open = h.want = 0; this.yaw = h.yaw - 0.2; this.pitch = 0.12; ui.fade(1, 0); this.after(0.8, () => ui.fade(0, 3.5));
     if (this.s.step === 8) { h.open = h.want = 0; if (this.s.good) pax.place(new Vector3(0, 3.2, 28.6), 0, 'stand'); }
     if (this.s.step === 0) { ui.clearSay(); this.after(3, () => ui.say('……二時十七分。', '床の下で、機関が低く鳴っている。', '目が冴えてしまった。喉も渇いた。')); }
-    else if (this.s.step === 3) { this.after(3, () => { ui.say('……また、二時十七分。', '機関の音が、さっきより弱い。'); }); this.after(9.5, () => { sound.chime(); sound.voice(11, 1.6); }); this.after(11, () => ui.say(...PA3)); }
+    else if (this.s.step === 3) { this.after(3, () => { ui.say('……また、二時十七分。', '機関の音が、さっきより弱い。', '夢じゃ、なかったのか。'); }); this.after(9.5, () => { sound.chime(); sound.voice(11, 1.6); }); this.after(11, () => ui.say(...PA3)); }
     else if (this.s.step >= 4 && this.s.step < 6) this.after(20, () => { if (this.s.step >= 4 && this.s.step < 6 && pax.mode === 'off') this.roam(); });
   }
   private roam(): void { const { pax, ship } = this.d; const c = ship.nodes.filter((n) => !this.d.world.safe(n.p) && Vector3.Distance(n.p, this.pos) > 24); if (c.length) pax.place(c[Math.floor(Math.random() * c.length)].p, 0, 'wander'); }
@@ -107,7 +108,7 @@ export class Game {
     const add = (p: Vector3, label: () => string | null, act: () => void, r = 1.9, hold?: number, from?: Vector3): void => { this.uses.push({ p, label, act, r, hold, from }); };
     for (const h of ship.hides) add(h.kind === 'closet' ? h.exit.add(new Vector3(0, 1.2, 0)).add(h.cam.subtract(h.exit).scale(0.55).multiplyByFloats(1, 0, 1)) : new Vector3((h.cam.x + h.exit.x) / 2, h.cam.y - 0.05, (h.cam.z + h.exit.z) / 2), () => `${h.label}に${h.kind === 'closet' ? '隠れる' : '入る'}`, () => this.enter(h), 1.9, undefined, h.exit);
     add(sp.vend, () => (s().step === 0 ? 'お茶を買う（百円）' : 'お茶は、もう買ってある'), () => { if (s().step !== 0) return; sound.can(sp.vend); this.setStep(1); ui.toast('温かいお茶'); this.after(2.2, () => this.firstSight()); });
-    add(sp.log, () => (s().step >= 3 ? '書き置きを読む' : '案内所の日誌'), () => { if (s().step < 3) { ui.say('航海日誌だ。勝手に読むものではない。'); return; } ui.read('事務長の書き置き', LOG, () => { this.lock(); if (this.s.step === 3) { this.setStep(4); ui.toast('機関室の鍵'); this.after(1, () => { sound.lampOff(sp.tv); this.flick = 1.2; }); this.after(14, () => { if (this.s.step === 4 && this.d.pax.mode === 'off') this.roam(); }); } }); });
+    add(sp.log, () => (s().step >= 3 ? '書き置きを読む' : '案内所の日誌'), () => { if (s().step < 3) { ui.say('航海日誌だ。勝手に読むものではない。'); return; } ui.read('事務長の書き置き', LOG, () => { this.lock(); if (this.s.step === 3) { this.setStep(4); ui.toast('機関室の鍵'); this.after(1, () => { sound.lampOff(sp.tv); this.flick = 1.2; }); this.after(2.6, () => ui.say('……さっきの、あれのことか。', '船の音を戻せば、来られない。……やるしかない。')); this.after(14, () => { if (this.s.step === 4 && this.d.pax.mode === 'off') this.roam(); }); } }); });
     add(sp.crewDoor, () => (this.crewOpen ? null : s().step >= 4 ? '鍵を開ける' : '関係者以外立入禁止'), () => { if (s().step < 4) { sound.knock(sp.crewDoor); ui.say('鍵が掛かっている。奥から、機関の音がする。'); return; } this.crewOpen = true; this.d.world.doors.crew = null; sound.door(sp.crewDoor, true); });
     add(sp.fuse, () => (s().fuse || s().comp || s().step < 4 ? null : '予備のヒューズを取る'), () => { s().fuse = true; this.save(); this.applyStep(); sound.click(); ui.toast('ヒューズ'); });
     add(sp.aux, () => (s().step < 4 || s().aux ? null : '2号補機を始動する（長押し）'), () => { s().aux = true; this.machine('2号補機が回りだした。ここには、もう来られない。'); }, 2, 3.2);
@@ -126,18 +127,22 @@ export class Game {
   private startHunt(): void { const { pax, ship, ui, sound } = this.d; this.hushForce = 0.9; pax.place(ship.node('b4'), Math.atan2(this.pos.x + 1, this.pos.z - 11.8), 'stand'); ui.say('……機関が、止まった。'); this.after(1.4, () => sound.wet(pax.pos)); this.after(3.4, () => { if (this.s.step !== 6) return; this.hushForce = 0; pax.mode = 'chase'; pax.hunt = true; sound.sting(); }); }
   /** 初めて姿を見る場面 */
   private firstSight(): void {
-    const { sound, pax, ship, ui } = this.d; sound.lampOff(ship.spot.tv); if (this.src.tv) this.src.tv.gain.value = 0; this.flick = 0.7; this.hushForce = 1; pax.place(ship.node('d1'), Math.PI, 'stand'); this.figure = 9; this.after(2.4, () => ui.say('……音が、しない。'));
+    const { sound, pax, ship, ui } = this.d; sound.lampOff(ship.spot.tv); if (this.src.tv) this.src.tv.gain.value = 0; this.flick = 0.7; this.hushForce = 1; pax.place(ship.node('d1'), Math.PI, 'stand'); this.figure = 14; this.figSeen = false; this.after(2.4, () => { if (!this.figSeen) ui.say('……音が、しない。'); }); for (const t of [4, 4.9, 8]) this.after(t, () => { if (this.figure > 0 && !this.figSeen) sound.wet(pax.pos); });
   }
   /** 寝台に戻ったあとの場面。足音が来て、止まって、去る */
   private visit(): void {
-    const { sound, pax, ship, ui } = this.d; this.busy = true; this.setStep(2); const c = ship.node('r3');
-    this.after(1.5, () => ui.say('お茶を飲んで、横になる。', '床が低く震えている。この音がしているうちは、眠れそうだ。')); this.after(9, () => { this.hushForce = 1; }); this.after(12, () => { pax.place(ship.node('h0'), Math.PI, 'script'); pax.speed = 1.15; pax.path = [ship.node('c3').clone(), new Vector3(c.x, 0, c.z)]; });
-    this.after(24, () => sound.breath(pax.pos)); this.after(27, () => ui.say('……カーテンの、すぐ外にいる。')); this.after(29, () => sound.breath(pax.pos)); this.after(32, () => { pax.path = [ship.node('c3').clone(), ship.node('e0').clone()]; }); this.after(41, () => { pax.off(); this.hushForce = 0; }); this.after(43, () => ui.say('機関の音が戻ってきた。', '……行ったらしい。')); this.after(48, () => ui.fade(1, 3)); this.after(52, () => { this.setStep(3); this.wake(); });
+    const { sound, pax, ship, ui } = this.d, h = this.mine; this.busy = true; this.visiting = true; this.setStep(2);
+    this.after(1.5, () => ui.say('お茶を飲んで、横になる。', '床が低く震えている。この音がしているうちは、眠れそうだ。')); this.after(9.5, () => { this.hushForce = 1; });
+    this.after(12, () => { pax.place(ship.node('h0'), Math.PI, 'script'); pax.speed = 1.15; pax.low = true; pax.face = h.cam; pax.path = [ship.node('c3').clone(), ship.node('r3').clone(), h.front.clone()]; });
+    this.after(13.5, () => ui.say('……足音？')); this.after(17, () => ui.say('濡れた、足音だ。こんな時間に、誰が……。')); this.after(23.5, () => ui.say('……止まった。', 'カーテンの、すぐ外だ。'));
+    this.after(24.5, () => { pax.leaning = true; sound.cloth(h.front, 0.8); sound.breath(pax.pos); }); this.after(29, () => sound.breath(pax.pos)); this.after(33, () => { pax.leaning = false; });
+    this.after(34.5, () => { pax.path = [ship.node('r3').clone(), ship.node('c3').clone(), ship.node('e0').clone()]; }); this.after(45, () => { pax.off(); this.hushForce = 0; });
+    this.after(46.5, () => ui.say('機関の音が、戻ってきた。', '……なんだ、今のは。', '人の息じゃ、なかった。', '夢だ。寝ぼけているんだ。そうに決まっている。')); this.after(58, () => ui.fade(1, 3)); this.after(62, () => { this.setStep(3); this.wake(); });
   }
 
   // ───────── 隠れる
   private enter(h: Hide, silent = false): void {
-    const { sound, pax } = this.d, d = Vector3.Distance(pax.pos, this.pos); this.hide = h; h.want = 0; this.yaw = h.yaw; this.pitch = 0; this.light = false; this.notice = 0; this.lung = 1; this.peek = 0; this.pos.copyFrom(h.exit);
+    const { sound, pax } = this.d, d = Vector3.Distance(pax.pos, this.pos); this.hide = h; h.want = 0; this.searched = false; this.yaw = h.yaw; this.pitch = 0; this.light = false; this.notice = 0; this.lung = 1; this.peek = 0; this.pos.copyFrom(h.exit);
     if (silent) return; if (h.kind === 'closet') sound.door(h.cam); else sound.cloth(h.cam); if (this.s.step === 1 && h.mine && !this.busy) { this.visit(); return; }
     if (this.s.step === 6 && h.mine) { this.finale(); return; } pax.hid(h, d);
   }
@@ -165,7 +170,7 @@ export class Game {
       const b = document.querySelector<HTMLButtonElement>('.cards button')!; b.onclick = () => { try { localStorage.removeItem(KEY); } catch { /* 何もしない */ } location.reload(); }; b.focus(); });
   }
   private caught(): void {
-    if (this.busy) return; const { ui, sound, pax } = this.d; this.busy = true; this.s.caught++; this.fear = 1; ui.setBar(null); ui.setPrompt(''); this.yaw = Math.atan2(pax.pos.x - this.camPos().x, pax.pos.z - this.camPos().z); this.pitch = 0; if (this.hide) { this.hide.open = 1; this.hide.want = 1; } pax.path = []; pax.mode = 'stand'; this.hushForce = 1; sound.sting();
+    if (this.busy) return; const { ui, sound, pax } = this.d; this.busy = true; this.s.caught++; this.fear = 1; ui.setBar(null); ui.setPrompt(''); this.yaw = Math.atan2(pax.pos.x - this.camPos().x, pax.pos.z - this.camPos().z); this.pitch = 0; this.pitch = clamp(-Math.atan2(pax.pos.y + (this.hide && pax.low ? 1.12 : 1.66) - this.camPos().y, Math.max(0.5, Math.hypot(pax.pos.x - this.camPos().x, pax.pos.z - this.camPos().z))), -0.5, 0.5); if (this.hide) { this.hide.open = 1; this.hide.want = 1; } pax.path = []; pax.mode = 'stand'; this.hushForce = 1; sound.sting();
     this.after(1.1, () => ui.fade(1, 0.05)); this.after(1.8, () => ui.say(this.s.caught === 1 ? '「……聞こえますか」' : '「……聞こえますか。……聞こえますか」')); this.after(5.5, () => { if (this.s.step === 7) this.s.step = 6; this.timers = []; ui.clearSay(); this.wake(); });
   }
 
@@ -189,14 +194,15 @@ export class Game {
     this.move.x += dz(p.axes[0]); this.move.y -= dz(p.axes[1]); this.look.x += dz(p.axes[2]) * Math.abs(dz(p.axes[2])) * 2.9 * dt; this.look.y += dz(p.axes[3]) * Math.abs(dz(p.axes[3])) * 2.1 * dt;
     for (const [i, k] of [[0, 'KeyE'], [3, 'KeyR'], [4, 'KeyQ'], [5, 'Space']] as const) { if (hit(i)) this.keys.add(k); else if (!b[i] && was[i]) this.keys.delete(k); } if (b[10] || b[7] || b[1]) this.run = true; if (hit(2)) this.torch(); if (hit(8)) ui.map(this.d.ship, this.pos); if (hit(9)) this.pause();
   }
-  private camPos(): Vector3 { return this.hide ? this.hide.cam : this.pos.add(new Vector3(0, 1.58, 0)); }
+  private camPos(): Vector3 { return this.hide ? (this.hide.peek ? Vector3.Lerp(this.hide.cam, this.hide.peek.cam, this.lean) : this.hide.cam) : this.pos.add(new Vector3(0, 1.58, 0)); }
 
   // ───────── 毎フレーム
   frame(dt: number): void {
     const { ui, sound, pax, world, ship } = this.d; this.time += dt; this.move.x = this.move.y = 0; this.run = false; this.readPad(dt); this.paused = !!ui.modal && this.playing;
     if (this.playing && !this.paused) {
       for (const t of [...this.timers]) { t.t -= dt; if (t.t <= 0) { const i = this.timers.indexOf(t); if (i >= 0) { this.timers.splice(i, 1); t.f(); } } }
-      const inv = ui.settings.invert ? -1 : 1; if (!(this.busy && this.fear > 0.5)) { this.yaw += this.look.x * ui.settings.sens; this.pitch = clamp(this.pitch + this.look.y * ui.settings.sens * inv, -1.35, 1.35); }
+      const inv = ui.settings.invert ? -1 : 1; const pk = !!this.hide?.peek && this.keys.has('KeyQ') && !this.fin.active && (!this.busy || this.visiting); if (pk && !this.peeking) this.pv = { y: 0, p: 0 }; this.peeking = pk; this.peek = clamp(this.peek + (pk ? dt : -dt) / 0.35); for (const h of ship.hides) h.slit = h === this.hide ? this.lean : 0;
+      if (pk) { this.pv.y = clamp(this.pv.y + this.look.x * ui.settings.sens, -0.8, 0.8); this.pv.p = clamp(this.pv.p + this.look.y * ui.settings.sens * inv, -0.5, 0.5); } else if (!(this.busy && this.fear > 0.5)) { this.yaw += this.look.x * ui.settings.sens; this.pitch = clamp(this.pitch + this.look.y * ui.settings.sens * inv, -1.35, 1.35); }
       const k = this.keys; if (k.has('KeyW') || k.has('ArrowUp')) this.move.y++; if (k.has('KeyS') || k.has('ArrowDown')) this.move.y--; if (k.has('KeyD') || k.has('ArrowRight')) this.move.x++; if (k.has('KeyA') || k.has('ArrowLeft')) this.move.x--; if (k.has('ShiftLeft') || k.has('ShiftRight')) this.run = true;
       const l = Math.hypot(this.move.x, this.move.y), frozen = this.busy && (this.s.step === 7 || this.fear > 0.5); let moving = false;
       const fl = world.floor(this.pos.x, this.pos.z, this.pos.y); if (fl) this.area = this.hide ? this.hideArea() : fl.zone.area;
@@ -209,7 +215,7 @@ export class Game {
       pax.update(dt, { pos: this.pos, hide: this.hide, running: this.run, moving, light: this.light }); if (!this.fin.active) this.interact(dt);
       if (this.fin.active) this.runFinale(dt, k.has('KeyE'));
       if (this.s.step === 8 && !this.hide && this.pos.z > 21) this.ending();
-      if (this.figure > 0 && pax.mode === 'stand') { this.figure -= dt; const dx = pax.pos.x - this.pos.x, dz = pax.pos.z - this.pos.z, dd = Math.hypot(dx, dz); if ((dx * Math.sin(this.yaw) + dz * Math.cos(this.yaw)) / dd > 0.86 && !world.sightBlocked(pax.pos, this.pos)) this.figure -= dt * 3.2; if (dd < 3.2) this.figure = 0; if (this.figure <= 0) { this.flick = 0.9; sound.lampOff(null); this.after(0.35, () => { pax.off(); this.hushForce = 0; if (this.src.tv) this.src.tv.gain.value = 1; }); this.after(2.4, () => ui.say('……誰か、いたような。', '寝台に戻ろう。')); } }
+      if (this.figure > 0 && pax.mode === 'stand') { this.figure -= dt; const dx = pax.pos.x - this.pos.x, dz = pax.pos.z - this.pos.z, dd = Math.hypot(dx, dz); if ((dx * Math.sin(this.yaw) + dz * Math.cos(this.yaw)) / dd > 0.86 && !world.sightBlocked(pax.pos, this.pos) && !this.figSeen) { this.figSeen = true; this.figure = Math.min(this.figure, 3.2); ui.clearSay(); ui.say('……え？', '誰か、立って……'); } if (dd < 3.2) this.figure = 0; if (this.figure <= 0) { this.flick = 0.9; sound.lampOff(null); this.after(0.35, () => { pax.off(); this.hushForce = 0; if (this.src.tv) this.src.tv.gain.value = 1; }); this.after(1.2, () => { ui.clearSay(); if (this.figSeen) ui.say('なんだ、今の……。', '人、だったよな。……消えた？', '疲れているんだ。寝台に、戻ろう。'); else ui.say('なんだ、今の……。', '音が、全部消えた。足音だけが、して。', '気味が悪い。寝台に、戻ろう。'); }); } }
       ui.update(dt);
     }
     this.look.x = this.look.y = 0;
@@ -220,12 +226,18 @@ export class Game {
   private hideArea(): Area { return this.hide!.door.area; }
   private interact(dt: number): void {
     const { ui, pax, sound, world } = this.d, k = this.keys; const e = k.has('KeyE'), edge = e && !this.held; this.held = e;
-    if (this.busy) { ui.setPrompt(''); ui.setBar(null); return; }
+    if (this.busy) { ui.setPrompt(this.visiting ? this.peekHint() : ''); ui.setBar(null); if (this.visiting && this.peek > 0.8 && pax.leaning) this.once('face', '……顔が、見えない。'); return; }
     if (this.hide) {
-      const h = this.hide, near = pax.mode !== 'off' && Vector3.Distance(pax.pos, h.exit) < 2.6; ui.setPrompt(h.kind === 'closet' ? (near ? '<kbd>Space</kbd>息を止める' : '<kbd>E</kbd>出る') : '<kbd>E</kbd>カーテンを開ける　<kbd>Q</kbd>覗く');
-      if (edge) { this.exit(); ui.setBar(null); return; }
-      if (h.kind === 'closet') { const hold = k.has('Space') && this.lung > 0; this.lung = clamp(this.lung + (hold ? -dt / 10 : dt / 5)); ui.setBar(near || this.lung < 1 ? this.lung : null, hold ? '息を止めている' : '息'); if (near && !hold) this.notice += dt; else this.notice = Math.max(0, this.notice - dt * 0.5); if (this.notice > 1.5) this.caught(); }
-      else { const q = k.has('KeyQ'); this.peek += ((q ? 1 : 0) - this.peek) * Math.min(1, dt * 6); h.want = q ? 0.11 : 0; if (q && near) { this.notice += dt; if (this.notice > 1.6) this.caught(); } else this.notice = Math.max(0, this.notice - dt); }
+      const h = this.hide, here = pax.mode === 'wait' && pax.hideTarget === h, dist = Vector3.Distance(pax.pos, h.front), near = here && dist < 7, look = here && pax.searching;
+      if (here && pax.phase === 'found') { ui.setPrompt(''); ui.setBar(null); return; }
+      if (near) this.once(h.kind, ...(h.kind === 'closet' ? ['……来る。', '覗かれたら、息を止めるんだ。'] : ['……来る。', '開けるな。じっとしていろ。'])); if (this.searched && pax.mode === 'leave') { this.searched = false; this.once('gone', '……行った、のか。', 'なんなんだ、あれは……。'); } if (here) this.searched = pax.phase !== 'come';
+      // 目の前にいる間は出ない。出た瞬間に触れて捕まるため
+      const front = here && dist < 1.7; if (edge && !front) { this.exit(); ui.setBar(null); return; } if (edge && this.time - this.dared > 5) { this.dared = this.time; ui.clearSay(); ui.say('……駄目だ。すぐそこに、いる。'); }
+      if (h.kind === 'closet') {
+        const space = k.has('Space'); if (this.lung <= 0) this.gasp = true; else if (!space || this.lung > 0.35) this.gasp = false; const hold = space && !this.gasp; this.lung = clamp(this.lung + (hold ? -dt / 13 : dt / 5));
+        ui.setPrompt(near ? `<kbd>Space</kbd>息を止める${look ? '（覗かれている）' : pax.phase === 'come' ? '（足音が近づいてくる）' : pax.phase === 'stop' ? '（目の前にいる）' : ''}` : '<kbd>E</kbd>出る'); ui.setBar(near || this.lung < 1 ? this.lung : null, hold ? '息を止めている' : this.gasp ? '息が続かない' : '息');
+        this.notice = look && !hold ? this.notice + dt : Math.max(0, this.notice - dt * 0.5); if (this.notice > 1.5) this.discover(h);
+      } else { ui.setPrompt(this.peekHint(!front)); ui.setBar(null); this.notice = look && this.peeking ? this.notice + dt : Math.max(0, this.notice - dt); if (this.notice > 1.6) this.discover(h); }
       return;
     }
     const c = this.camPos(), cp = Math.cos(this.pitch), f = new Vector3(Math.sin(this.yaw) * cp, -Math.sin(this.pitch), Math.cos(this.yaw) * cp); let best: Use | null = null, bs = 0, bl = '';
@@ -234,12 +246,16 @@ export class Game {
     if (best?.hold && !bl.includes('飛んで')) { if (e) { this.holdT += dt; if (Math.floor(this.holdT * 2.4) !== Math.floor((this.holdT - dt) * 2.4)) sound.knock(best.p, 0.8); if (this.holdT > best.hold) { this.holdT = 0; k.delete('KeyE'); best.act(); } } else this.holdT = 0; ui.setBar(this.holdT > 0 ? this.holdT / best.hold : null, '始動中'); return; }
     this.holdT = 0; ui.setBar(this.stamina < 0.98 && (this.run || this.tired) ? this.stamina : null, this.tired ? '息が切れた' : ''); if (best && edge) { k.delete('KeyE'); best.act(); }
   }
+  private searched = false; private dared = -9;
+  private peekHint(exit = false): string { return this.peeking ? '<kbd>Q</kbd>離すと、顔を引っこめる' : `${exit ? '<kbd>E</kbd>カーテンを開けて出る　' : ''}<kbd>Q</kbd>押している間、隙間から覗く`; }
+  /** 見つかった。乗客が開けるところを見せてから捕まる */
+  private discover(h: Hide): void { const { sound, pax } = this.d; this.notice = 0; pax.find(); this.fear = 0.9; h.want = 0.55; if (h.kind === 'closet') sound.creak(h.cam, 1.4, 'near'); else sound.cloth(h.cam, 1.6); sound.breath(pax.pos); }
   private render(dt: number, ship: Ship): void {
     const { cam, kit, sea, sound, pax } = this.d, t = this.time, sw = this.d.ui.settings.sway; const st = this.s.step, eng = st === 6 || st === 7 ? 0 : (st >= 3 && st < 8 ? 0.55 : 1) * (1 - this.hush);
     const roll = (Math.sin(t * 0.52) * 0.02 + Math.sin(t * 0.31 + 1) * 0.012) * sw, pit = Math.sin(t * 0.41 + 2) * 0.01 * sw;
     // 視点: 船の傾き・歩き・機関の細かい振動
     if (!this.playing) { cam.position.set(2.85 + Math.sin(t * 0.1) * 0.05, 1.02, -0.52); cam.rotation.set(0.06, -Math.PI / 2 + 0.5 + Math.sin(t * 0.13) * 0.06, roll * 0.5); this.pos.set(2.2, 0, 0.5); this.mine.open = this.mine.want = 0.45; }
-    else { const p = this.camPos(); const b = this.hide ? 0 : Math.sin((this.bob / 0.72) * Math.PI) * 0.018, vib = eng * (this.area === 'engine' ? 0.0022 : this.area === 'cabin' ? 0.0011 : 0.0005) * sw; cam.position.set(p.x + Math.sin(t * 91) * vib, p.y + Math.abs(b) + Math.sin(t * 117) * vib * 1.4, p.z + Math.cos(t * 103) * vib); if (this.hide?.kind === 'curtain' && this.peek > 0.02 && this.hide.mine !== undefined) { const h = this.hide, u = this.peek * 0.3; cam.position.x += (h.door.node.position.x - p.x) * 0.0 + Math.sin(h.yaw - 0.25 + Math.PI / 2) * u; cam.position.z += Math.cos(h.yaw - 0.25 + Math.PI / 2) * u; } cam.rotation.set(this.pitch + pit * 0.35 + (this.fear > 0.5 ? Math.sin(t * 57) * 0.01 : 0), this.yaw, roll * 0.4); }
+    else { const p = this.camPos(); const b = this.hide ? 0 : Math.sin((this.bob / 0.72) * Math.PI) * 0.018, vib = eng * (this.area === 'engine' ? 0.0022 : this.area === 'cabin' ? 0.0011 : 0.0005) * sw; cam.position.set(p.x + Math.sin(t * 91) * vib, p.y + Math.abs(b) + Math.sin(t * 117) * vib * 1.4, p.z + Math.cos(t * 103) * vib); const e = this.lean, q = this.hide?.peek; let vy = this.yaw, vp = this.pitch; if (q && e > 0) { const dy = q.yaw + this.pv.y - vy; vy += Math.atan2(Math.sin(dy), Math.cos(dy)) * e; vp += (this.pv.p - vp) * e; } cam.rotation.set(vp + pit * 0.35 + (this.fear > 0.5 ? Math.sin(t * 57) * 0.01 : 0), vy, roll * 0.4); }
     // 灯り
     this.flick -= dt; for (const a of AREAS) { let w = this.want[a]; if (this.flick > 0) w *= Math.sin(t * 47) + Math.sin(t * 31) > 0.2 ? 1 : 0.04; const j = this.hush > 0.5 && a !== 'deck' && Math.sin(t * 3.1) + Math.sin(t * 7.7) + Math.sin(t * 17) > 2.1 ? 0.45 : 1; this.level[a] += (w * j - this.level[a]) * Math.min(1, dt * (w < this.level[a] ? 24 : 9)); }
     const f = new Vector3(Math.sin(cam.rotation.y) * Math.cos(cam.rotation.x), -Math.sin(cam.rotation.x), Math.cos(cam.rotation.y) * Math.cos(cam.rotation.x)); const inside = !!this.hide, mineLamp = (!this.playing || this.hide === this.mine) ? 1 : 0.35; const lp = ship.spot.berthLamp; const lc = new Vector3(1.15, 0.8, 0.45).scale(2.4 * mineLamp * (st === 7 ? 0.35 : 1) * (this.flick > 0 ? 0.3 : 1)); const fp = cam.position.add(new Vector3(Math.cos(cam.rotation.y) * 0.16, -0.18, -Math.sin(cam.rotation.y) * 0.16));
@@ -248,11 +264,17 @@ export class Game {
       const ind = g.area !== 'deck'; const D = this.dawn, R = this.red * (0.75 + 0.25 * Math.sin(t * 2.2)); const ar = D * (ind ? 0.05 : 0.95) + R * (ind ? 0.2 : 0.02), ag = D * (ind ? 0.045 : 0.62) + R * (ind ? 0.022 : 0.012), ab = D * (ind ? 0.05 : 0.52) + R * (ind ? 0.018 : 0.014);
       for (const m of g.mats) { m.setColor3('uLight', new Color3(r, gg, b)); m.setVector3('uAmb', new Vector3(ar, ag, ab)); m.setVector3('uEye', cam.position); m.setVector3('uFlashP', fp); m.setVector3('uFlashD', f); m.setFloat('uFlash', this.light ? 3.4 : 0); m.setVector3('uLampP', lp); m.setVector3('uLampC', lc); m.setVector4('uFog', ind ? new Vector4(0.02, 0.022, 0.024, 0.0025) : new Vector4(D * 0.5 + 0.004, D * 0.36 + 0.006, D * 0.34 + 0.009, 0.007)); } }
     // 動く物
-    for (const h of ship.hides) { if (!this.fin.active || h !== this.mine) h.open += (h.want - h.open) * Math.min(1, dt * 7); if (h.kind === 'curtain') { h.door.node.scaling.x = 0.13 + 0.87 * (1 - h.open); h.door.node.rotation.x = Math.sin(t * 0.52 + 0.4) * 0.016 * sw; } else h.door.node.rotation.y = h.yaw - h.open * 1.9; }
+    for (const h of ship.hides) { if (!this.fin.active || h !== this.mine) h.open += (h.want - h.open) * Math.min(1, dt * 7); if (h.kind === 'curtain') { const gap = h.slit * 0.42, r = h.door.node.rotation.y; h.door.node.scaling.x = (0.13 + 0.87 * (1 - h.open)) * (1 - gap / h.width); h.door.node.position.copyFrom(h.base); if (h.peek?.hinge) { h.door.node.position.x += Math.cos(r) * gap; h.door.node.position.z -= Math.sin(r) * gap; } h.door.node.rotation.x = Math.sin(t * 0.52 + 0.4) * 0.016 * sw; } else h.door.node.rotation.y = h.yaw - h.open * 1.9; }
     this.crewT += ((this.crewOpen ? 1 : 0) - this.crewT) * Math.min(1, dt * 3); kit.groups.get('crewDoor')!.node.rotation.y = this.crewT * 1.45; const dn = Math.hypot(this.pos.x - 4.6, this.pos.z - 16) < 2.1 && this.pos.y > 3 && this.pos.y < 4 ? 1 : 0; if (dn !== this.doorWas) { this.doorWas = dn; if (this.playing && dn) sound.door(ship.spot.deckDoor, true); } this.doorT += (dn - this.doorT) * Math.min(1, dt * 4); kit.groups.get('deckDoor')!.node.rotation.y = -this.doorT * 1.75;
     this.spinV += eng * dt * 9; for (const g of ship.spin) g.node.rotation.z = g.name === 'fan' ? (this.s.comp ? t * 22 : 0) : this.spinV; ship.rock.forEach((g, i) => { g.node.rotation.z = Math.sin(this.spinV * 1.0 + i * 0.785 * 3) * 0.17; }); for (const { g, k } of ship.sway) g.node.rotation.z = -roll * k * 1.6;
-    const low = this.pos.y < 2.6 || (this.hide !== null && this.area === 'cabin'); kit.groups.get('deck')!.node.setEnabled(!low); pax.draw(t); this.d.sea.update(cam.position, t, this.dawn, roll, pit, !low); void sea; void out;
+    const low = this.pos.y < 1.7 || (this.hide !== null && this.area === 'cabin'); kit.groups.get('deck')!.node.setEnabled(!low); pax.draw(t); this.d.sea.update(cam.position, t, this.dawn, roll, pit, !low); void sea; void out;
     sound.volume = this.d.ui.settings.volume; sound.update(dt, cam.position, f, this.area, this.hush, roll, inside, this.paused);
   }
+  /** 初めて起きたときだけ、主人公が言う */
+  private told = new Set<string>();
+  private once(k: string, ...lines: string[]): void { if (this.told.has(k)) return; this.told.add(k); this.d.ui.say(...lines); }
+  private figSeen = false; private visiting = false; private peeking = false; private pv = { y: 0, p: 0 }; private gasp = false;
+  /** カーテンの隙間に顔を寄せる度合い */
+  private get lean(): number { const p = this.peek; return this.hide?.peek ? p * p * (3 - 2 * p) : 0; }
   private paxArea: Area = 'lobby'; private doorWas = 0;
 }

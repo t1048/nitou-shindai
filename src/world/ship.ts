@@ -6,7 +6,9 @@ import { rnd } from './textures.ts';
 
 export type Surf = 'carpet' | 'lino' | 'steel';
 export interface Zone { x0: number; x1: number; z0: number; z1: number; y: (z: number) => number; surf: Surf; area: Area }
-export interface Hide { id: string; kind: 'curtain' | 'closet'; label: string; cam: Vector3; yaw: number; exit: Vector3; door: Group; open: number; want: number; mine?: boolean }
+/** front: 乗客が探すときに立つ所。peek: 覗くときの目の位置と向き。hinge は隙間が開く側（true = 布の付け根側）。
+ *  slit: 覗く隙間（0〜1）。base・width: 閉じた布の付け根と幅 */
+export interface Hide { id: string; kind: 'curtain' | 'closet'; label: string; cam: Vector3; yaw: number; exit: Vector3; door: Group; open: number; want: number; mine?: boolean; front: Vector3; peek: { cam: Vector3; yaw: number; hinge: boolean } | null; slit: number; base: Vector3; width: number }
 export interface Node { p: Vector3; to: number[]; name: string }
 export interface Ship { zones: Zone[]; hides: Hide[]; nodes: Node[]; node: (n: string) => Vector3; spot: Record<string, Vector3>; spin: Group[]; rock: Group[]; sway: { g: Group; k: number }[] }
 
@@ -29,8 +31,8 @@ export function buildShip(kit: Kit): Ship {
     kit.use(area);
     return g;
   };
-  const hide = (id: string, kind: Hide['kind'], label: string, cam: V3, yaw: number, exit: V3, door: Group, mine = false): void => {
-    hides.push({ id, kind, label, cam: new Vector3(...kit.tp(...cam)), yaw: yaw + kit.yaw(), exit: new Vector3(...kit.tp(...exit)), door, open: 1, want: 1, mine });
+  const hide = (id: string, kind: Hide['kind'], label: string, cam: V3, yaw: number, exit: V3, door: Group, front: V3, peek: { cam: V3; hinge: boolean; width: number } | null, mine = false): void => {
+    hides.push({ id, kind, label, cam: new Vector3(...kit.tp(...cam)), yaw: yaw + kit.yaw(), exit: new Vector3(...kit.tp(...exit)), door, open: 1, want: 1, mine, front: new Vector3(...kit.tp(...front)), peek: peek && { cam: new Vector3(...kit.tp(...peek.cam)), yaw: kit.yaw(), hinge: peek.hinge }, slit: 0, base: door.node.position.clone(), width: peek?.width ?? 1 });
   };
   const LAMP: V3 = [0.93, 1, 0.95], WARM: V3 = [1, 0.74, 0.42], SOD: V3 = [1, 0.62, 0.26];
   /** 天井の蛍光灯 */
@@ -71,7 +73,7 @@ export function buildShip(kit: Kit): Ship {
     const shut = rnd() > 0.45;
     if (id) {
       const d = mover(`door-${id}`, area, 2.08, 0.42, 0.93, Math.PI, () => kit.cloth('curtain', 0, 2.06, 0, 0.83, 0, 9));
-      hide(id, 'curtain', mine ? '自分の寝台' : '空いた寝台', [1.7, 0.98, 0.42], -Math.PI / 2 + 0.25, [1.05, 0, 1.45], d, mine);
+      hide(id, 'curtain', mine ? '自分の寝台' : '空いた寝台', [1.7, 0.98, 0.42], -Math.PI / 2 + 0.25, [1.05, 0, 1.45], d, [1.75, 0, 1.5], { cam: [1.87, 1, 0.74], hinge: true, width: 2.06 }, mine);
     } else {
       kit.use('open-cabin', area); if (shut) kit.cloth('curtain', 0, 2.1, 0.42, 1.25, 0.93, 9); else kit.cloth('curtain', 1.75, 2.1, 0.42, 1.25, 0.93, 5);
       kit.use('shut-cabin', area); kit.cloth('curtain', 0, 2.1, 0.42, 1.25, 0.93, 9);
@@ -110,6 +112,7 @@ export function buildShip(kit: Kit): Ship {
   const SY = (z: number): number => Math.max(YE, Math.min(0, ((z + 12.4) / 6.6) * 4.2));
   zone('engine', 'steel', -0.95, 0.95, -19.1, -12, SY);
   kit.use('engine');
+  kit.span('plate', -1.1, 1.1, -0.16, 0, -12.42, -12.1, { occ: false }); kit.span('steel', -1.1, 1.1, 2.3, 2.7, -19, -18.9);
   for (let i = 0; i < 21; i++) { const z = -12.4 - (i + 0.5) * (6.6 / 21); kit.span('plate', -1, 1, SY(z) - 0.16, SY(z) + 0.1, z - 0.17, z + 0.17, { occ: false }); }
   for (const s of [-1, 1]) { kit.span('white', s > 0 ? 1 : -1.1, s > 0 ? 1.1 : -1, YE, 2.4, -19, -12.2, S); kit.rod('steel', [s * 0.9, 0.95, -12.4], [s * 0.9, YE + 0.95, -19], 0.025, [1, 0.8, 0.2]); }
   kit.span('white', -1.1, 1.1, 2.3, 2.4, -19, -12.1);
@@ -152,7 +155,7 @@ export function buildShip(kit: Kit): Ship {
     kit.box('steel', 1.05, 0.35, 0.45, 2.1, 0.08, 0.9, S); kit.box('sheet', 1.05, 0.43, 0.45, 2, 0.1, 0.8); for (const x of [-0.02, 2.12]) kit.box('steel', x, 0.9, 0.45, 0.04, 1.8, 0.9); kit.box('steel', 1.05, 1.8, 0.45, 2.2, 0.04, 0.95);
     kit.block(-6.85, -5.93, YE, YE + 1.8, -23.35, -21.15);
     const d = mover('door-cot', 'engine', 2.08, 0.4, 0.95, Math.PI, () => kit.cloth('curtain', 0, 2.06, 0, 1.36, 0, 9, [0.5, 0.6, 0.6]));
-    hide('cot', 'curtain', '当直の仮眠寝台', [1.6, 1.05, 0.4], -Math.PI / 2 + 0.3, [1.05, 0, 1.5], d);
+    hide('cot', 'curtain', '当直の仮眠寝台', [1.6, 1.05, 0.4], -Math.PI / 2 + 0.3, [1.05, 0, 1.5], d, [1.75, 0, 1.55], { cam: [1.87, 1.05, 0.74], hinge: true, width: 2.06 });
   });
 
   // ───────── 3階 階段の間・洗面所
@@ -164,8 +167,10 @@ export function buildShip(kit: Kit): Ship {
   const S4 = (z: number): number => Math.max(0, Math.min(Y4, ((z - 9.2) / 5) * Y4));
   zones.unshift({ x0: -3.55, x1: -1.85, z0: 9, z1: 14.35, y: S4, surf: 'lino', area: 'cabin' });
   for (let i = 0; i < 18; i++) { const z = 9.2 + (i + 0.5) * (5 / 18); kit.span('lino', -3.6, -1.8, S4(z) - 0.1, S4(z) + 0.09, z - 0.145, z + 0.145); kit.span('warm', -3.55, -1.85, S4(z) + 0.05, S4(z) + 0.062, z - 0.15, z - 0.146, { occ: false }); }
-  for (const x of [-3.65, -1.75]) { kit.span('wall', x - 0.05, x + 0.05, 0, 2.42, 9.2, 14.2, S); kit.rod('wood', [x + (x < -3 ? 0.1 : -0.1), 0.9, 9.2], [x + (x < -3 ? 0.1 : -0.1), Y4 + 0.9, 14.2], 0.03); }
-  kit.panel('s-lobby', -2.7, 2.1, 9.15, 1.5, 0.42, Math.PI); kit.panel('map', 0.2, 1.4, 14.18, 1.9, 0.95, Math.PI); mark('board', 0.2, 1.4, 14.1);
+  for (const x of [-3.65, -1.75]) { kit.span('wall', x - 0.05, x + 0.05, 0, Y4 - 0.13, 9.2, 14.2, S); kit.rod('wood', [x + (x < -3 ? 0.1 : -0.1), 0.9, 9.2], [x + (x < -3 ? 0.1 : -0.1), Y4 + 0.9, 14.2], 0.03); }
+  // 三階の天井と四階の床の間をふさぐ（開いていると船の裏側が見える）
+  kit.span('wall', -3.7, -1.7, 2.3, Y4 - 0.13, 9.1, 9.2); kit.span('wall', -3.7, -1.7, 2.3, Y4 - 0.13, 14.2, 14.3);
+  kit.box('steel', -2.7, 2.1, 9.115, 1.54, 0.46, 0.03, { occ: false }); kit.panel('s-lobby', -2.7, 2.1, 9.09, 1.5, 0.42, Math.PI); kit.panel('map', 0.2, 1.4, 14.18, 1.9, 0.95, Math.PI); mark('board', 0.2, 1.4, 14.1);
   kit.span('wall', 1.2, 1.3, 0, 2.3, 10, 11.2, S); kit.span('wall', 1.2, 1.3, 0, 2.3, 12.2, 14.2, S); kit.span('wall', 1.2, 4.2, 0, 2.3, 9.95, 10.05, S); kit.span('wall', 1.2, 1.3, 2, 2.3, 11.2, 12.2);
   kit.box('clean', 3.9, 0.8, 12.2, 0.6, 0.12, 3.6); kit.block(3.6, 4.2, 0, 1, 10.4, 14);
   for (let i = 0; i < 4; i++) { const z = 10.9 + i * 0.9; kit.cyl('dark', 3.88, 0.865, z, 0.17, 0.2, 0.02); kit.rod('steel', [4.15, 1.05, z], [3.95, 1.05, z], 0.018); kit.panel('gauge', 4.18, -5, z, 0.1, 0.1, 0); kit.box('clean', 4.18, 1.55, z, 0.02, 0.7, 0.6, { tint: [0.4, 0.48, 0.5] }); }
@@ -230,7 +235,7 @@ export function buildShip(kit: Kit): Ship {
     kit.box('white', 1.0, 1, 0.03, 2, 2, 0.05); kit.box('white', 1.65, 1, 0.45, 0.7, 2, 0.9, S); kit.box('white', 0, 1, 0.45, 0.05, 2, 0.9); kit.box('white', 1, 2.02, 0.45, 2.05, 0.06, 0.95); kit.cyl('steel', 0.6, 0.45, 0.42, 0.18, 0.18, 0.06); kit.cyl('steel', 0.6, 0.22, 0.42, 0.03, 0.03, 0.44); kit.panel('s-booth', 1.65, 1.6, 0.92, 0.66, 0.3, 0); kit.box('lamp', 1.29, 1.3, 0.45, 0.02, 0.4, 0.5, { occ: false }); kit.lamp(1.1, 1.3, 0.45, LAMP, 0.7, 2.5);
     kit.block(-6.95, -6, Y4, Y4 + 2, -0.95, 1.15);
     const d = mover('door-booth', 'lobby', 1.28, 0.75, 0.9, Math.PI, () => kit.cloth('curtain', 0, 1.26, 0, 1.2, 0, 6, [0.4, 0.5, 1]));
-    hide('booth', 'curtain', '証明写真機', [0.55, 1.2, 0.35], 0.25, [0.7, 0, 1.45], d);
+    hide('booth', 'curtain', '証明写真機', [0.55, 1.2, 0.35], 0.25, [0.7, 0, 1.45], d, [0.2, 0, 1.55], { cam: [0.3, 1.2, 0.66], hinge: false, width: 1.26 });
   });
   // ゲームコーナー
   ['g-ship', 'g-road', 'g-puz'].forEach((t, i) => kit.at(-6.55, Y4, 10 + i * 1.2, Math.PI / 2, () => { kit.box('vinyl', 0, 0.45, 0, 0.7, 0.9, 0.7, { tint: [0.12, 0.1, 0.22], solid: true }); kit.box('vinyl', 0, 1.4, -0.1, 0.7, 1, 0.5, { tint: [0.12, 0.1, 0.22] }); kit.panel(t, 0, 1.35, 0.17, 0.56, 0.44, 0); kit.box('steel', 0, 0.94, 0.25, 0.66, 0.08, 0.3); kit.cyl('red', -0.16, 1.02, 0.28, 0.03, 0.03, 0.05); kit.rod('steel', [0.12, 0.97, 0.28], [0.13, 1.08, 0.28], 0.012); kit.lamp(0, 1.3, 0.5, [0.7, 0.6, 1], 0.6, 3); }));
@@ -277,7 +282,7 @@ export function buildShip(kit: Kit): Ship {
       for (const x of [-0.42, -0.36]) { kit.box('cloth', x, 1.35, 0.3, 0.04, 0.95, 0.42, { tint: [0.16, 0.17, 0.2], occ: false }); }
       const w = kit.tp(0, 0, 0); kit.block(w[0] - 0.78, w[0], Y4, Y4 + 2.1, w[2] - 0.57, w[2] + 0.57);
       const d = mover(`door-closet${i}`, 'dining', -0.54, 0.02, 0.77, 0, () => { for (const x of [0.03, 1.05]) kit.box('wood', x, 1.02, 0, 0.07, 2.04, 0.04); for (const y of [0.05, 2.0]) kit.box('wood', 0.54, y, 0, 1.05, 0.1, 0.04); kit.box('wood', 0.54, 1.02, 0, 0.05, 2.0, 0.035); for (let j = 0; j < 30; j++) kit.box('wood', 0.54, 0.13 + j * 0.062, 0, 1.0, 0.03, 0.022, { rx: 0.45, cell: 0.3 }); });
-      hide(`closet${i}`, 'closet', 'クローゼット', [0.12, 1.5, 0.3], 0, [0, 0, 1.35], d);
+      hide(`closet${i}`, 'closet', 'クローゼット', [0.12, 1.5, 0.3], 0, [0, 0, 1.35], d, [0.1, 0, 1.5], null);
     });
     if (i === 0) mark('photo', -6.6, Y4 + 0.74, z1 - 1.75);
   }

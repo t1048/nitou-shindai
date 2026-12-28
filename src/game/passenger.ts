@@ -5,6 +5,8 @@ import type { Ship, Hide } from '../world/ship.ts';
 import type { World } from './world.ts';
 
 export type Mode = 'off' | 'stand' | 'script' | 'wander' | 'look' | 'chase' | 'wait' | 'leave';
+/** 探す動き: come 歩いてくる → stop 前に立って向く → look 覗き込んで探す → done 離れる前に耳を澄ます。found は見つけたとき */
+export type Phase = 'come' | 'stop' | 'look' | 'done' | 'found';
 export interface Target { pos: Vector3; hide: Hide | null; running: boolean; moving: boolean; light: boolean }
 
 export function buildPassenger(kit: Kit): { body: Group; head: Group } {
@@ -27,11 +29,16 @@ export function buildPassenger(kit: Kit): { body: Group; head: Group } {
 
 export class Passenger {
   mode: Mode = 'off'; pos = new Vector3(0, -50, 0); yaw = 0; path: Vector3[] = []; timer = 0; sees = 0; lastSeen = 99; sight = 99; lastPos = new Vector3(); saw = false; hideTarget: Hide | null = null;
-  speed = 1.2; hunt = false; blind = 0; onStep: ((p: Vector3) => void) | null = null; onCatch: (() => void) | null = null; onSpot: (() => void) | null = null; onArrive: (() => void) | null = null;
+  speed = 1.2; hunt = false; blind = 0; onStep: ((p: Vector3) => void) | null = null; onCatch: (() => void) | null = null; onSpot: (() => void) | null = null; onArrive: (() => void) | null = null; onSearch: ((n: number) => void) | null = null;
+  phase: Phase = 'come'; face: Vector3 | null = null; leaning = false; low = false; private lean = 0;
   private world: World; private ship: Ship; private gait = 0; private re = 0; private stuck = 0; private ghost = 0; private body: Group; private head: Group; private shown = 0;
   constructor(world: World, ship: Ship, g: { body: Group; head: Group }) { this.world = world; this.ship = ship; this.body = g.body; this.head = g.head; }
 
-  place(p: Vector3, yaw: number, mode: Mode): void { this.pos.copyFrom(p); this.yaw = yaw; this.mode = mode; this.path = []; this.sees = 0; this.lastSeen = this.sight = 99; this.timer = 0; this.stuck = 0; this.ghost = 0; this.hideTarget = null; }
+  place(p: Vector3, yaw: number, mode: Mode): void { this.pos.copyFrom(p); this.yaw = yaw; this.mode = mode; this.path = []; this.sees = 0; this.lastSeen = this.sight = 99; this.timer = 0; this.stuck = 0; this.ghost = 0; this.hideTarget = null; this.phase = 'come'; this.face = null; this.leaning = false; this.lean = 0; }
+  /** 隠れ場所の正面で覗き込んでいる間だけ true。見つかるのはこの間だけ */
+  get searching(): boolean { return this.mode === 'wait' && this.phase === 'look' && this.timer > 0.7; }
+  /** 見つけた。すぐには襲わず、開ける動きを見せてから捕まえる */
+  find(): void { this.phase = 'found'; this.timer = 0; }
   off(): void { this.mode = 'off'; this.pos.y = -50; }
   private near(p: Vector3): number { let b = 0, bd = 1e9; this.ship.nodes.forEach((n, i) => { const dy = Math.abs(n.p.y - p.y); if (dy > 2.4) return; let d = Vector3.Distance(n.p, p) + dy * 2; if (this.world.wallBetween(n.p, p)) d += 14; if (d < bd) { bd = d; b = i; } }); return b; }
   /** 最短の経路。動いている機械のそばは通れない */
@@ -57,7 +64,7 @@ export class Passenger {
   hid(h: Hide, d: number): void {
     if (this.mode === 'off' || this.mode === 'stand' || this.mode === 'script' || this.mode === 'leave') return;
     this.saw = this.mode === 'chase' && this.sight < 1.1;
-    if (this.mode === 'chase' || this.mode === 'look' || (d < 13 && Math.random() < 0.7)) { this.mode = 'wait'; this.hideTarget = h; this.timer = 0; if (!this.go(h.exit)) this.leave(h.exit); }
+    if (this.mode === 'chase' || this.mode === 'look' || (d < 13 && Math.random() < 0.7)) { this.mode = 'wait'; this.hideTarget = h; this.timer = 0; this.phase = 'come'; this.low = h.cam.y - h.exit.y < 1.15; if (!this.go(h.front)) this.leave(h.exit); }
   }
   update(dt: number, t: Target): void {
     if (this.mode === 'off') return;
@@ -69,9 +76,10 @@ export class Passenger {
       if (t.running && t.moving && !t.hide && d < 10 && this.blind < 0 && (this.mode === 'wander' || this.mode === 'look') && !this.world.safe(t.pos)) { this.re -= dt; if (this.re < 0) { this.re = 1; this.mode = 'look'; this.timer = 0; this.go(t.pos); } }
       if (!t.hide && d < 0.95 && Math.abs(this.pos.y - t.pos.y) < 1 && this.mode !== 'leave' && !this.world.safe(t.pos) && !this.world.wallBetween(this.pos, t.pos)) { this.onCatch?.(); return; }
     }
+    if (this.mode !== 'stand') { const on = this.leaning || (this.mode === 'wait' && (this.phase === 'look' || this.phase === 'found')); this.lean += ((on ? 1 : 0) - this.lean) * Math.min(1, dt * 2.6); }
     let sp = 0;
     switch (this.mode) {
-      case 'script': sp = this.speed; break;
+      case 'script': sp = this.speed; if (!this.path.length && this.face) this.turn(Math.atan2(this.face.x - this.pos.x, this.face.z - this.pos.z), dt * 2.5); break;
       case 'wander':
         sp = 1.25;
         if (!this.path.length) { this.timer += dt; if (this.timer > 1.6) { this.timer = 0; const c = this.ship.nodes.filter((n) => { const q = Vector3.Distance(n.p, t.pos); return !this.world.safe(n.p) && (Math.random() < 0.3 || (q > 4 && q < 17)); }); if (c.length) this.go(c[Math.floor(Math.random() * c.length)].p); } }
@@ -85,10 +93,9 @@ export class Passenger {
         if (this.lastSeen > 3.5 && !this.path.length) { this.mode = 'look'; this.timer = 0; } if (this.lastSeen > 9) { this.mode = 'look'; this.timer = 0; }
         break;
       case 'wait':
-        sp = this.saw ? 2.6 : 1.5;
-        if (!this.path.length && this.hideTarget) { const c = this.hideTarget; if (this.timer === 0) this.onArrive?.(); this.timer += dt; const v = c.cam; this.turn(Math.atan2(v.x - this.pos.x, v.z - this.pos.z), dt * 4);
-          if (c.kind === 'closet' && this.saw && this.timer > 1.3 && t.hide === c) { this.onCatch?.(); return; }
-          if (this.timer > (c.kind === 'closet' ? 6 : 10)) this.leave(c.exit); }
+        if (!this.hideTarget) { this.leave(t.pos); break; }
+        if (this.path.length) { sp = Math.hypot(this.hideTarget.front.x - this.pos.x, this.hideTarget.front.z - this.pos.z) < 3 ? 1 : this.saw ? 2.6 : 1.5; break; }
+        this.search(dt, this.hideTarget);
         break;
       default: break;
     }
@@ -103,11 +110,20 @@ export class Passenger {
       }
     }
   }
+  /** 隠れ場所の前での一連の動き。入るところを見ていたら、長く探す */
+  private search(dt: number, h: Hide): void {
+    this.turn(Math.atan2(h.cam.x - this.pos.x, h.cam.z - this.pos.z), dt * 2.5); if (this.phase === 'come') { this.phase = 'stop'; this.timer = 0; this.onArrive?.(); }
+    const was = this.timer; this.timer += dt;
+    if (this.phase === 'stop') { if (this.timer > 2.2) { this.phase = 'look'; this.timer = 0; this.onSearch?.(0); } }
+    else if (this.phase === 'look') { for (const k of [1, 2, 3]) if (was < k * 1.9 && this.timer >= k * 1.9) this.onSearch?.(k); if (this.timer > (h.kind === 'closet' ? 4.5 : 6) + (this.saw ? 2 : 0)) { this.phase = 'done'; this.timer = 0; } }
+    else if (this.phase === 'done') { if (this.timer > 1.4) this.leave(h.exit); }
+    else if (this.timer > 1.1) this.onCatch?.();
+  }
   private turn(a: number, k: number): void { let d = a - this.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); this.yaw += Math.max(-k, Math.min(k, d)); }
   /** 姿の更新。1 秒 12 コマで動かし、人らしくない硬さを出す */
   draw(time: number): void {
     const on = this.mode !== 'off'; this.body.node.setEnabled(on); if (!on) return; if (time - this.shown < 1 / 14 && Vector3.DistanceSquared(this.body.node.position, this.pos) < 0.5) return; this.shown = time;
-    const w = (this.gait / 0.8) * Math.PI, mv = this.path.length > 0; this.body.node.position.set(this.pos.x, this.pos.y + (mv ? Math.abs(Math.sin(w)) * 0.03 : 0), this.pos.z); this.body.node.rotation.set(this.mode === 'chase' ? 0.2 : 0.06, this.yaw, mv ? Math.sin(w) * 0.05 : Math.sin(time * 0.7) * 0.012);
-    this.head.node.rotation.set(this.mode === 'chase' || this.mode === 'wait' ? -0.05 : 0.5, Math.sin(time * 0.4) * 0.12, this.mode === 'chase' ? Math.sin(time * 23) * 0.12 : 0.1);
+    const w = (this.gait / 0.8) * Math.PI, mv = this.path.length > 0; const e = this.lean, sweep = Math.sin(time * 1.5); this.body.node.position.set(this.pos.x, this.pos.y + (mv ? Math.abs(Math.sin(w)) * 0.03 : 0) - e * (this.low ? 0.6 : 0.04), this.pos.z); this.body.node.rotation.set((this.mode === 'chase' ? 0.2 : 0.06) + e * 0.16, this.yaw + e * sweep * 0.1, mv ? Math.sin(w) * 0.05 : Math.sin(time * 0.7) * 0.012);
+    const up = this.mode === 'chase' || this.mode === 'wait' ? -0.05 : 0.5; this.head.node.rotation.set(up + (-0.12 - up) * e, Math.sin(time * 0.4) * 0.12 * (1 - e) + sweep * 0.5 * e, this.mode === 'chase' ? Math.sin(time * 23) * 0.12 : 0.1 + e * 0.22 * Math.sin(time * 0.9));
   }
 }
