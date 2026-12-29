@@ -20,6 +20,8 @@ interface Use { p: Vector3; r?: number; label: () => string | null; act: () => v
 interface Save { step: number; keeps: string[]; fuse: boolean; aux: boolean; comp: boolean; caught: number; good?: boolean }
 const KEY = 'nitou-shindai-save';
 const AREAS: Area[] = ['cabin', 'engine', 'lobby', 'dining', 'deck', 'bridge'];
+/** 初めての姿: 振り向き始める時刻と、振り向くのにかける秒数 */
+const LOOK = 3.4, TURN = 1.3, FOV = 1.12;
 const clamp = (v: number, a = 0, b = 1): number => Math.max(a, Math.min(b, v));
 
 export function buildItems(kit: Kit, ship: Ship): Record<string, Group> {
@@ -42,7 +44,7 @@ export class Game {
   level: Record<Area, number> = { cabin: 1, engine: 1, lobby: 1, dining: 1, deck: 1, bridge: 1 }; area: Area = 'cabin';
   private want: Record<Area, number> = { cabin: 1, engine: 1, lobby: 1, dining: 1, deck: 1, bridge: 1 };
   private keys = new Set<string>(); private uses: Use[] = []; private holdT = 0; private held = false; private stamina = 1; private tired = false; private gait = 0; private bob = 0; private peek = 0; private lung = 1; private notice = 0; private hushForce = 0; private busy = false; private timers: { t: number; f: () => void }[] = []; private near = new Map<Group, Color3>();
-  private flick = 0; private red = 0; private fin = { t: 0, pull: 0, grip: 1, active: false, last: 0 }; private pad: boolean[] = []; private look = { x: 0, y: 0 }; private move = { x: 0, y: 0 }; private run = false; private lastMouse = 0; private navWas = { x: 0, y: 0 }; private doorT = 0; private crewT = 0; private crewOpen = false; private figure = 0; private paused = false; private ended = false; private spinV = 0;
+  private flick = 0; private red = 0; private fin = { t: 0, pull: 0, grip: 1, active: false, last: 0 }; private pad: boolean[] = []; private look = { x: 0, y: 0 }; private move = { x: 0, y: 0 }; private run = false; private lastMouse = 0; private navWas = { x: 0, y: 0 }; private doorT = 0; private crewT = 0; private crewOpen = false; private sight: { t: number; k: number; yaw: number; pitch: number } | null = null; private zoom = 0; private paused = false; private ended = false; private spinV = 0;
 
   constructor(d: Deps) {
     this.d = d; const { pax, sound, ship } = d;
@@ -77,7 +79,7 @@ export class Game {
   private lock(): void { try { const p = this.d.canvas.requestPointerLock() as unknown as Promise<void> | undefined; p?.catch?.(() => undefined); } catch { /* 画面が前面にないとき */ } }
   /** 今の段階の始まり。いつも寝台で目を覚ます（汽笛のあとだけ船橋から） */
   private wake(): void {
-    const { ui, sound, pax } = this.d; this.applyStep(); this.playing = true; this.busy = false; this.fear = 0; this.hushForce = 0; this.fin.active = false; pax.off(); this.visiting = false; this.climb = null; this.peek = 0; this.lung = 1; this.stamina = 1; this.keys.clear();
+    const { ui, sound, pax } = this.d; this.applyStep(); this.playing = true; this.busy = false; this.fear = 0; this.hushForce = 0; this.fin.active = false; pax.off(); this.visiting = false; this.sight = null; this.climb = null; this.peek = 0; this.lung = 1; this.stamina = 1; this.keys.clear();
     if (this.s.step === 6) { this.hide = null; this.pos.set(3.2, 6.4, 13.6); this.yaw = Math.PI; this.pitch = 0; this.startHunt(); ui.fade(0, 1); return; }
     const h = this.mine; this.enter(h, true); h.open = h.want = 0; this.yaw = h.yaw - 0.2; this.pitch = 0.12; ui.fade(1, 0); this.after(0.8, () => ui.fade(0, 3.5));
     if (this.s.step === 8) { h.open = h.want = 0; if (this.s.good) pax.place(new Vector3(0, 3.2, 28.6), 0, 'stand'); }
@@ -109,7 +111,7 @@ export class Game {
     const { ship, ui, sound, items } = this.d, sp = ship.spot, s = (): Save => this.s;
     const add = (p: Vector3, label: () => string | null, act: () => void, r = 1.9, hold?: number, from?: Vector3): void => { this.uses.push({ p, label, act, r, hold, from }); };
     for (const h of ship.hides) add(h.kind === 'closet' ? h.exit.add(new Vector3(0, 1.2, 0)).add(h.cam.subtract(h.exit).scale(0.55).multiplyByFloats(1, 0, 1)) : new Vector3((h.cam.x + h.exit.x) / 2, h.cam.y - 0.05, (h.cam.z + h.exit.z) / 2), () => `${h.label}に${h.kind === 'closet' ? '隠れる' : '入る'}`, () => this.enter(h), 1.9, undefined, h.exit);
-    add(sp.vend, () => (s().step === 0 ? 'お茶を買う（百円）' : 'お茶は、もう買ってある'), () => { if (s().step !== 0) return; sound.can(sp.vend); this.setStep(1); ui.toast('温かいお茶'); this.after(2.2, () => this.firstSight()); });
+    add(sp.vend, () => (s().step === 0 ? 'お茶を買う（百円）' : 'お茶は、もう買ってある'), () => { if (s().step !== 0) return; sound.can(sp.vend); this.setStep(1); ui.toast('温かいお茶'); this.firstSight(); });
     add(sp.log, () => (s().step >= 3 ? '書き置きを読む' : '案内所の日誌'), () => { if (s().step < 3) { ui.say('航海日誌だ。勝手に読むものではない。'); return; } ui.read('事務長の書き置き', LOG, () => { this.lock(); if (this.s.step === 3) { this.setStep(4); ui.toast('機関室の鍵'); this.after(1, () => { sound.lampOff(sp.tv); this.flick = 1.2; }); this.after(2.6, () => ui.say('……さっきの、あれのことか。', '船の音を戻せば、来られない。……やるしかない。')); this.after(14, () => { if (this.s.step === 4 && this.d.pax.mode === 'off') this.roam(); }); } }); });
     add(sp.crewDoor, () => (this.crewOpen ? null : s().step >= 4 ? '鍵を開ける' : '関係者以外立入禁止'), () => { if (s().step < 4) { sound.knock(sp.crewDoor); ui.say('鍵が掛かっている。奥から、機関の音がする。'); return; } this.crewOpen = true; this.d.world.doors.crew = null; sound.door(sp.crewDoor, true); });
     add(sp.ladderLow, () => '非常はしごを上る（後部甲板へ）', () => this.startClimb(true), 1.8);
@@ -129,9 +131,20 @@ export class Game {
   private machine(t: string): void { const { ui, pax, sound } = this.d; const both = this.s.aux && this.s.comp; this.fear = 0.2; sound.knock(null, 1.5); if (both) this.setStep(5); else { this.save(); this.applyStep(); } ui.say(t); if (pax.mode !== 'off') pax.leave(this.pos); else this.after(8, () => { if (pax.mode === 'off' && this.s.step < 6) this.roam(); }); }
   private blow(): void { const { sound, ui, ship } = this.d; this.setStep(6); this.want = { cabin: 1.1, engine: 1.1, lobby: 1.1, dining: 1.1, deck: 1.1, bridge: 1.1 }; this.red = 0; sound.whistle(); this.d.pax.off(); this.busy = true; ui.say('汽笛が、夜の海へ響く。'); void ship; this.after(6.6, () => { this.busy = false; sound.lampOff(null); this.applyStep(); this.startHunt(); }); }
   private startHunt(): void { const { pax, ship, ui, sound } = this.d; this.hushForce = 0.9; pax.place(ship.node('b4'), Math.atan2(this.pos.x + 1, this.pos.z - 11.8), 'stand'); ui.say('……機関が、止まった。'); this.after(1.4, () => sound.wet(pax.pos)); this.after(3.4, () => { if (this.s.step !== 6) return; this.hushForce = 0; pax.mode = 'chase'; pax.hunt = true; sound.sting(); }); }
-  /** 初めて姿を見る場面 */
+  /** 初めて姿を見る場面。見落とさないよう、買った所で足を止め、音のした方へ視線を向けさせる。終わると操作が戻る */
   private firstSight(): void {
-    const { sound, pax, ship, ui } = this.d; sound.lampOff(ship.spot.tv); if (this.src.tv) this.src.tv.gain.value = 0; this.flick = 0.7; this.hushForce = 1; pax.place(ship.node('d1'), Math.PI, 'stand'); this.figure = 14; this.figSeen = false; this.after(2.4, () => { if (!this.figSeen) ui.say('……音が、しない。'); }); for (const t of [4, 4.9, 8]) this.after(t, () => { if (this.figure > 0 && !this.figSeen) sound.wet(pax.pos); });
+    const { sound, pax, ship, ui } = this.d; this.busy = true; this.sight = { t: 0, k: 0, yaw: 0, pitch: 0 };
+    this.after(1.1, () => { sound.lampOff(ship.spot.tv); if (this.src.tv) this.src.tv.gain.value = 0; this.flick = 0.7; this.hushForce = 1; pax.place(ship.node('d1'), Math.PI, 'stand'); });
+    this.after(1.7, () => ui.say('……音が、しない。')); for (const t of [2.5, 3.2]) this.after(t, () => sound.wet(pax.pos));
+    this.after(LOOK + TURN, () => { ui.clearSay(); ui.say('……え？', '誰か、立って……'); });
+    this.after(8, () => { this.flick = 0.9; sound.lampOff(null); }); this.after(8.35, () => { pax.off(); this.hushForce = 0; if (this.src.tv) this.src.tv.gain.value = 1; });
+    this.after(9.2, () => { this.sight = null; this.busy = false; ui.clearSay(); ui.say('なんだ、今の……。', '人、だったよな。……消えた？', '疲れているんだ。寝台に、戻ろう。'); });
+  }
+  /** 視線を人影へ向ける。向けている間は少しだけ寄る */
+  private runSight(dt: number): void {
+    const q = this.sight!, p = this.d.pax.pos, c = this.camPos(); q.t += dt; if (q.t < LOOK) { q.yaw = this.yaw; q.pitch = this.pitch; return; }
+    const k = clamp((q.t - LOOK) / TURN), e = k * k * (3 - 2 * k), dx = p.x - c.x, dz = p.z - c.z, dy = Math.atan2(dx, dz) - q.yaw; q.k = e;
+    this.yaw = q.yaw + Math.atan2(Math.sin(dy), Math.cos(dy)) * e; this.pitch = q.pitch + (Math.atan2(c.y - p.y - 1.35, Math.hypot(dx, dz)) - q.pitch) * e;
   }
   /** 寝台に戻ったあとの場面。足音が来て、止まって、去る */
   private visit(): void {
@@ -207,8 +220,9 @@ export class Game {
       for (const t of [...this.timers]) { t.t -= dt; if (t.t <= 0) { const i = this.timers.indexOf(t); if (i >= 0) { this.timers.splice(i, 1); t.f(); } } }
       const inv = ui.settings.invert ? -1 : 1; const pk = !!this.hide?.peek && this.keys.has('KeyQ') && !this.fin.active && (!this.busy || this.visiting); if (pk && !this.peeking) this.pv = { y: 0, p: 0 }; this.peeking = pk; this.peek = clamp(this.peek + (pk ? dt : -dt) / 0.35); for (const h of ship.hides) h.slit = h === this.hide ? this.lean : 0;
       if (pk) { this.pv.y = clamp(this.pv.y + this.look.x * ui.settings.sens, -0.8, 0.8); this.pv.p = clamp(this.pv.p + this.look.y * ui.settings.sens * inv, -0.5, 0.5); } else if (!(this.busy && this.fear > 0.5)) { this.yaw += this.look.x * ui.settings.sens; this.pitch = clamp(this.pitch + this.look.y * ui.settings.sens * inv, -1.35, 1.35); }
+      if (this.sight) this.runSight(dt);
       const k = this.keys; if (k.has('KeyW') || k.has('ArrowUp')) this.move.y++; if (k.has('KeyS') || k.has('ArrowDown')) this.move.y--; if (k.has('KeyD') || k.has('ArrowRight')) this.move.x++; if (k.has('KeyA') || k.has('ArrowLeft')) this.move.x--; if (k.has('ShiftLeft') || k.has('ShiftRight')) this.run = true;
-      const l = Math.hypot(this.move.x, this.move.y), frozen = this.busy && (this.s.step === 7 || this.fear > 0.5); let moving = false;
+      const l = Math.hypot(this.move.x, this.move.y), frozen = !!this.sight || this.busy && (this.s.step === 7 || this.fear > 0.5); let moving = false;
       const fl = world.floor(this.pos.x, this.pos.z, this.pos.y); if (fl) this.area = this.hide ? this.hideArea() : fl.zone.area;
       if (this.climb) this.runClimb(dt);
       if (!this.hide && !this.climb && l > 0.05 && !frozen) {
@@ -220,7 +234,6 @@ export class Game {
       const cl = this.climb; pax.update(dt, { pos: cl ? ship.spot[cl.up === cl.t > 1.7 ? 'climbUp' : 'climbLow'] : this.pos, hide: this.hide, running: this.run, moving, light: this.light, climbing: !!cl }); if (!this.fin.active) this.interact(dt);
       if (this.fin.active) this.runFinale(dt, k.has('KeyE'));
       if (this.s.step === 8 && !this.hide && this.pos.z > 21) this.ending();
-      if (this.figure > 0 && pax.mode === 'stand') { this.figure -= dt; const dx = pax.pos.x - this.pos.x, dz = pax.pos.z - this.pos.z, dd = Math.hypot(dx, dz); if ((dx * Math.sin(this.yaw) + dz * Math.cos(this.yaw)) / dd > 0.86 && !world.sightBlocked(pax.pos, this.pos) && !this.figSeen) { this.figSeen = true; this.figure = Math.min(this.figure, 3.2); ui.clearSay(); ui.say('……え？', '誰か、立って……'); } if (dd < 3.2) this.figure = 0; if (this.figure <= 0) { this.flick = 0.9; sound.lampOff(null); this.after(0.35, () => { pax.off(); this.hushForce = 0; if (this.src.tv) this.src.tv.gain.value = 1; }); this.after(1.2, () => { ui.clearSay(); if (this.figSeen) ui.say('なんだ、今の……。', '人、だったよな。……消えた？', '疲れているんだ。寝台に、戻ろう。'); else ui.say('なんだ、今の……。', '音が、全部消えた。足音だけが、して。', '気味が悪い。寝台に、戻ろう。'); }); } }
       ui.update(dt);
     }
     this.look.x = this.look.y = 0;
@@ -263,6 +276,7 @@ export class Game {
     if (!this.playing) { cam.position.set(2.85 + Math.sin(t * 0.1) * 0.05, 1.02, -0.52); cam.rotation.set(0.06, -Math.PI / 2 + 0.5 + Math.sin(t * 0.13) * 0.06, roll * 0.5); this.pos.set(2.2, 0, 0.5); this.mine.open = this.mine.want = 0.45; }
     else { const p = this.camPos(); const b = this.hide ? 0 : Math.sin((this.bob / 0.72) * Math.PI) * 0.018, vib = eng * (this.area === 'engine' ? 0.0022 : this.area === 'cabin' ? 0.0011 : 0.0005) * sw; cam.position.set(p.x + Math.sin(t * 91) * vib, p.y + Math.abs(b) + Math.sin(t * 117) * vib * 1.4, p.z + Math.cos(t * 103) * vib); const e = this.lean, q = this.hide?.peek; let vy = this.yaw, vp = this.pitch; if (q && e > 0) { const dy = q.yaw + this.pv.y - vy; vy += Math.atan2(Math.sin(dy), Math.cos(dy)) * e; vp += (this.pv.p - vp) * e; } cam.rotation.set(vp + pit * 0.35 + (this.fear > 0.5 ? Math.sin(t * 57) * 0.01 : 0), vy, roll * 0.4); }
     // 灯り
+    this.zoom = this.sight ? this.sight.k : Math.max(0, this.zoom - dt / 0.8); cam.fov = FOV * (1 - 0.22 * this.zoom * this.zoom * (3 - 2 * this.zoom));
     this.flick -= dt; for (const a of AREAS) { let w = this.want[a]; if (this.flick > 0) w *= Math.sin(t * 47) + Math.sin(t * 31) > 0.2 ? 1 : 0.04; const j = this.hush > 0.5 && a !== 'deck' && Math.sin(t * 3.1) + Math.sin(t * 7.7) + Math.sin(t * 17) > 2.1 ? 0.45 : 1; this.level[a] += (w * j - this.level[a]) * Math.min(1, dt * (w < this.level[a] ? 24 : 9)); }
     const f = new Vector3(Math.sin(cam.rotation.y) * Math.cos(cam.rotation.x), -Math.sin(cam.rotation.x), Math.cos(cam.rotation.y) * Math.cos(cam.rotation.x)); const inside = !!this.hide, mineLamp = (!this.playing || this.hide === this.mine) ? 1 : 0.35; const lp = ship.spot.berthLamp; const lc = new Vector3(1.15, 0.8, 0.45).scale(2.4 * mineLamp * (st === 7 ? 0.35 : 1) * (this.flick > 0 ? 0.3 : 1)); const fp = cam.position.add(new Vector3(Math.cos(cam.rotation.y) * 0.16, -0.18, -Math.sin(cam.rotation.y) * 0.16));
     const out = this.area === 'deck' || this.area === 'bridge';
@@ -289,7 +303,7 @@ export class Game {
   /** 初めて起きたときだけ、主人公が言う */
   private told = new Set<string>();
   private once(k: string, ...lines: string[]): void { if (this.told.has(k)) return; this.told.add(k); this.d.ui.say(...lines); }
-  private figSeen = false; private visiting = false; private peeking = false; private pv = { y: 0, p: 0 }; private gasp = false;
+  private visiting = false; private peeking = false; private pv = { y: 0, p: 0 }; private gasp = false;
   /** カーテンの隙間に顔を寄せる度合い */
   private get lean(): number { const p = this.peek; return this.hide?.peek ? p * p * (3 - 2 * p) : 0; }
   private paxArea: Area = 'lobby'; private doorWas = 0;
