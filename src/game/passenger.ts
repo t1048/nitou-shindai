@@ -30,7 +30,7 @@ export function buildPassenger(kit: Kit): { body: Group; head: Group } {
 export class Passenger {
   mode: Mode = 'off'; pos = new Vector3(0, -50, 0); yaw = 0; path: Vector3[] = []; timer = 0; sees = 0; lastSeen = 99; sight = 99; lastPos = new Vector3(); saw = false; hideTarget: Hide | null = null;
   speed = 1.2; hunt = false; blind = 0; onStep: ((p: Vector3) => void) | null = null; onCatch: (() => void) | null = null; onSpot: (() => void) | null = null; onArrive: (() => void) | null = null; onSearch: ((n: number) => void) | null = null;
-  phase: Phase = 'come'; face: Vector3 | null = null; leaning = false; low = false; private lean = 0;
+  phase: Phase = 'come'; face: Vector3 | null = null; leaning = false; low = false; fades = false; private lean = 0;
   private world: World; private ship: Ship; private gait = 0; private re = 0; private stuck = 0; private ghost = 0; private body: Group; private head: Group; private shown = 0;
   constructor(world: World, ship: Ship, g: { body: Group; head: Group }) { this.world = world; this.ship = ship; this.body = g.body; this.head = g.head; }
 
@@ -59,8 +59,17 @@ export class Passenger {
     if (t.hide || t.climbing) return false; const d = Vector3.Distance(this.pos, t.pos); if (d > 15 || Math.abs(this.pos.y - t.pos.y) > 2.2) return false;
     const dx = (t.pos.x - this.pos.x) / d, dz = (t.pos.z - this.pos.z) / d; if (d > 2 && dx * Math.sin(this.yaw) + dz * Math.cos(this.yaw) < 0.15) return false; return !this.world.sightBlocked(this.pos, t.pos);
   }
-  /** 目を離して遠くへ行く */
-  leave(from: Vector3): void { this.mode = 'leave'; this.blind = 5; this.hunt = false; this.hideTarget = null; this.sees = 0; this.far(from, 18); }
+  /** 行き止まりの点か。機関室は、乗客がはしごを上れないので全体が行き止まり */
+  deadEnd(n: { p: Vector3; to: number[] }): boolean { return n.to.length === 1 || n.p.y < -3; }
+  /** 行き止まりに着いて、立ち止まっているか。姿を消せるのはこの間だけ */
+  get resting(): boolean { return this.mode === 'wander' && !this.path.length && this.ship.nodes.some((n) => this.deadEnd(n) && Math.abs(n.p.y - this.pos.y) < 1 && (n.p.y < -3 || Vector3.Distance(n.p, this.pos) < 0.6)); }
+  /** 目を離して遠くへ行く。姿を消せる場面（fades）では、消えるために行き止まりへ向かう */
+  leave(from: Vector3): void { this.mode = 'leave'; this.blind = 5; this.hunt = false; this.hideTarget = null; this.sees = 0; if (!this.fades || !this.retreat(from)) this.far(from, 18); }
+  /** 遠い行き止まりへ去る。機関室は、遊ぶ人の行き先をふさぐので選ばない */
+  private retreat(from: Vector3): boolean {
+    const d = (n: { p: Vector3 }): number => Vector3.Distance(n.p, from), c = this.ship.nodes.filter((n) => this.deadEnd(n) && n.p.y > -3 && d(n) > 9 && !this.world.safe(n.p)).sort((a, b) => d(b) - d(a)).slice(0, 3);
+    while (c.length) if (this.go(c.splice(Math.floor(Math.random() * c.length), 1)[0].p)) return true; return false;
+  }
   hid(h: Hide, d: number): void {
     if (this.mode === 'off' || this.mode === 'stand' || this.mode === 'script' || this.mode === 'leave') return;
     this.saw = this.mode === 'chase' && this.sight < 1.1;

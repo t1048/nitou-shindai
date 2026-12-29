@@ -22,6 +22,8 @@ const KEY = 'nitou-shindai-save';
 const AREAS: Area[] = ['cabin', 'engine', 'lobby', 'dining', 'deck', 'bridge'];
 /** 初めての姿: 振り向き始める時刻と、振り向くのにかける秒数 */
 const LOOK = 3.4, TURN = 1.3, FOV = 1.12;
+/** 乗客が姿を消している秒数（最短と、そこに足す幅）と、消えるのに要る距離 */
+const AWAY = 40, AWAY_MORE = 20, AWAY_DIST = 6;
 const clamp = (v: number, a = 0, b = 1): number => Math.max(a, Math.min(b, v));
 
 export function buildItems(kit: Kit, ship: Ship): Record<string, Group> {
@@ -79,7 +81,7 @@ export class Game {
   private lock(): void { try { const p = this.d.canvas.requestPointerLock() as unknown as Promise<void> | undefined; p?.catch?.(() => undefined); } catch { /* 画面が前面にないとき */ } }
   /** 今の段階の始まり。いつも寝台で目を覚ます（汽笛のあとだけ船橋から） */
   private wake(): void {
-    const { ui, sound, pax } = this.d; this.applyStep(); this.playing = true; this.busy = false; this.fear = 0; this.hushForce = 0; this.fin.active = false; pax.off(); this.visiting = false; this.sight = null; this.climb = null; this.peek = 0; this.lung = 1; this.stamina = 1; this.keys.clear();
+    const { ui, sound, pax } = this.d; this.applyStep(); this.playing = true; this.busy = false; this.fear = 0; this.hushForce = 0; this.fin.active = false; pax.off(); this.away = false; this.visiting = false; this.sight = null; this.climb = null; this.peek = 0; this.lung = 1; this.stamina = 1; this.keys.clear();
     if (this.s.step === 6) { this.hide = null; this.pos.set(3.2, 6.4, 13.6); this.yaw = Math.PI; this.pitch = 0; this.startHunt(); ui.fade(0, 1); return; }
     const h = this.mine; this.enter(h, true); h.open = h.want = 0; this.yaw = h.yaw - 0.2; this.pitch = 0.12; ui.fade(1, 0); this.after(0.8, () => ui.fade(0, 3.5));
     if (this.s.step === 8) { h.open = h.want = 0; if (this.s.good) pax.place(new Vector3(0, 3.2, 28.6), 0, 'stand'); }
@@ -87,7 +89,26 @@ export class Game {
     else if (this.s.step === 3) { this.after(3, () => { ui.say('……また、二時十七分。', '機関の音が、さっきより弱い。', '夢じゃ、なかったのか。'); }); this.after(9.5, () => { sound.chime(); sound.voice(11, 1.6); }); this.after(11, () => ui.say(...PA3)); }
     else if (this.s.step >= 4 && this.s.step < 6) this.after(20, () => { if (this.s.step >= 4 && this.s.step < 6 && pax.mode === 'off') this.roam(); });
   }
-  private roam(): void { const { pax, ship } = this.d; const c = ship.nodes.filter((n) => !this.d.world.safe(n.p) && Vector3.Distance(n.p, this.pos) > 24); if (c.length) pax.place(c[Math.floor(Math.random() * c.length)].p, 0, 'wander'); }
+  /** 離れた、見えない所から歩き始める。姿を消している間は、誰が呼んでも現れない */
+  private roam(): void {
+    const { pax, ship, world } = this.d; if (this.away) return; const c = ship.nodes.filter((n) => !world.safe(n.p) && !pax.deadEnd(n) && Vector3.Distance(n.p, this.pos) > 24 && this.unseen(n.p));
+    if (c.length) pax.place(c[Math.floor(Math.random() * c.length)].p, 0, 'wander'); else this.after(5, () => { if (this.fading && pax.mode === 'off') this.roam(); });
+  }
+  /** 乗客が姿を消せる場面。船の音を戻し始めてから、汽笛の前まで */
+  private get fading(): boolean { return this.s.step === 4 || this.s.step === 5; }
+  private away = false;
+  /** その場所に乗客が立っていても、今の視点から見えないか。迷うときは「見える」とする */
+  private unseen(p: Vector3): boolean {
+    if (this.hide?.kind === 'curtain' && this.peek <= 0 && this.hide.open < 0.1) return true;
+    const { cam, kit } = this.d, c = cam.position, dx = p.x - c.x, dz = p.z - c.z, l = Math.hypot(dx, dz); if (l > 1 && (dx * Math.sin(cam.rotation.y) + dz * Math.cos(cam.rotation.y)) / l < 0.34) return true;
+    return [0.2, 0.9, 1.7].every((h) => [[0, 0], [0.3, 0], [-0.3, 0], [0, 0.3], [0, -0.3]].every(([x, z]) => kit.blocked([c.x, c.y, c.z], [p.x + x, p.y + h, p.z + z])));
+  }
+  /** 行き止まりで、見られていない間に姿を消す。しばらくは船のどこにもいない */
+  private vanish(): void {
+    const { pax } = this.d, d = Vector3.Distance(pax.pos, this.pos); if (d < AWAY_DIST || !this.unseen(pax.pos)) return;
+    const t = AWAY + Math.random() * AWAY_MORE; pax.off(); this.away = true; this.after(t, () => { this.away = false; if (this.fading && pax.mode === 'off') this.roam(); });
+    if (this.hush > 0.3) this.after(2, () => { this.once('vanish', '……音が、戻った。', 'いなくなった……？'); });
+  }
   /** 段階に合わせて船の状態をそろえる */
   private applyStep(): void {
     const { kit, items, ship, sound, ui } = this.d, s = this.s, st = s.step;
@@ -231,7 +252,7 @@ export class Game {
         this.stamina = clamp(this.stamina + (run ? -dt / (this.s.step === 6 ? 16 : 7) : dt / 9)); if (this.stamina <= 0) { this.tired = true; } if (this.tired && this.stamina > 0.35) this.tired = false; this.run = run;
       } else { this.stamina = clamp(this.stamina + dt / 5); this.run = false; if (this.stamina > 0.35) this.tired = false; }
       if (this.s.step === 6 && pax.mode === 'wander' && !this.hide && pax.blind < 0) { pax.mode = 'chase'; pax.hunt = true; }
-      const cl = this.climb; pax.update(dt, { pos: cl ? ship.spot[cl.up === cl.t > 1.7 ? 'climbUp' : 'climbLow'] : this.pos, hide: this.hide, running: this.run, moving, light: this.light, climbing: !!cl }); if (!this.fin.active) this.interact(dt);
+      const cl = this.climb; pax.fades = this.fading; pax.update(dt, { pos: cl ? ship.spot[cl.up === cl.t > 1.7 ? 'climbUp' : 'climbLow'] : this.pos, hide: this.hide, running: this.run, moving, light: this.light, climbing: !!cl }); if (this.fading && !this.busy && pax.resting) this.vanish(); if (!this.fin.active) this.interact(dt);
       if (this.fin.active) this.runFinale(dt, k.has('KeyE'));
       if (this.s.step === 8 && !this.hide && this.pos.z > 21) this.ending();
       ui.update(dt);
