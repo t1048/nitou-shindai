@@ -22,6 +22,8 @@ const KEY = 'nitou-shindai-save';
 const AREAS: Area[] = ['cabin', 'engine', 'lobby', 'dining', 'deck', 'bridge'];
 /** 初めての姿: 振り向き始める時刻と、振り向くのにかける秒数 */
 const LOOK = 3.4, TURN = 1.3, FOV = 1.12;
+/** 乗客が姿を消している秒数（最短と、そこに足す幅）と、消えるのに要る距離 */
+const AWAY = 40, AWAY_MORE = 20, AWAY_DIST = 6;
 const clamp = (v: number, a = 0, b = 1): number => Math.max(a, Math.min(b, v));
 
 export function buildItems(kit: Kit, ship: Ship): Record<string, Group> {
@@ -66,7 +68,7 @@ export class Game {
   // ───────── 画面
   title(): void {
     const { ui } = this.d; this.playing = false; ui.hud(false); ui.fade(0, 1.5); let old: Save | null = null; try { old = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Save | null; } catch { old = null; }
-    const m = ui.open('title', `<h1>二等寝台</h1><p class="lead">年の瀬の夜行船。帰省の途中。<br>船の音がしているうちは、大丈夫。</p><div class="row">${old && (old.step > 0 || old.keeps.length) ? '<button data-c data-first>続きから</button><button data-n>はじめから</button>' : '<button data-n data-first>乗船する</button>'}</div>${ui.settingsHtml()}<div class="keys"><kbd>WASD</kbd>歩く　<kbd>Shift</kbd>走る　<kbd>E</kbd>調べる・開け閉め　<kbd>F</kbd>ライト<br><kbd>Q</kbd>カーテンの隙間を覗く　<kbd>Space</kbd>息を止める　<kbd>M</kbd>案内図　<kbd>Esc</kbd>休止<br>ヘッドホン推奨。<br>コントローラー: 左スティック 歩く　R2 走る　A 調べる　X ライト　L1 覗く　R1 息を止める　Y 笛　十字キー 項目を移る</div>`);
+    const m = ui.open('title', `<h1>二等寝台</h1><p class="lead">年の瀬の夜行船。帰省の途中。<br>船の音がしているうちは、大丈夫。</p><div class="row">${old && (old.step > 0 || old.keeps.length) ? '<button data-c data-first>続きから</button><button data-n>はじめから</button>' : '<button data-n data-first>乗船する</button>'}</div>${ui.settingsHtml()}<div class="keys"><kbd>WASD</kbd>歩く　<kbd>Shift</kbd>走る　<kbd>E</kbd>調べる・開け閉め　<kbd>F</kbd>ライト<br><kbd>Q</kbd>カーテンの隙間を覗く　<kbd>Space</kbd>息を止める　<kbd>M</kbd>案内図　<kbd>Esc</kbd>一時停止<br>ヘッドホン推奨。<br>コントローラー: 左スティック 歩く　RT 走る　A 調べる　X ライト　LB 覗く　RB 息を止める　十字キー 項目移動</div>`);
     ui.bindSettings(m); ui.button(m, '[data-n]', () => { this.s = { step: 0, keeps: [], fuse: false, aux: false, comp: false, caught: 0 }; this.begin(); }); ui.button(m, '[data-c]', () => { this.s = { ...this.s, ...old! }; this.begin(); });
   }
   begin(): void {
@@ -79,7 +81,7 @@ export class Game {
   private lock(): void { try { const p = this.d.canvas.requestPointerLock() as unknown as Promise<void> | undefined; p?.catch?.(() => undefined); } catch { /* 画面が前面にないとき */ } }
   /** 今の段階の始まり。いつも寝台で目を覚ます（汽笛のあとだけ船橋から） */
   private wake(): void {
-    const { ui, sound, pax } = this.d; this.applyStep(); this.playing = true; this.busy = false; this.fear = 0; this.hushForce = 0; this.fin.active = false; pax.off(); this.visiting = false; this.sight = null; this.climb = null; this.peek = 0; this.lung = 1; this.stamina = 1; this.keys.clear();
+    const { ui, sound, pax } = this.d; this.applyStep(); this.playing = true; this.busy = false; this.fear = 0; this.hushForce = 0; this.fin.active = false; pax.off(); this.away = false; this.visiting = false; this.sight = null; this.climb = null; this.peek = 0; this.lung = 1; this.stamina = 1; this.keys.clear();
     if (this.s.step === 6) { this.hide = null; this.pos.set(3.2, 6.4, 13.6); this.yaw = Math.PI; this.pitch = 0; this.startHunt(); ui.fade(0, 1); return; }
     const h = this.mine; this.enter(h, true); h.open = h.want = 0; this.yaw = h.yaw - 0.2; this.pitch = 0.12; ui.fade(1, 0); this.after(0.8, () => ui.fade(0, 3.5));
     if (this.s.step === 8) { h.open = h.want = 0; if (this.s.good) pax.place(new Vector3(0, 3.2, 28.6), 0, 'stand'); }
@@ -87,7 +89,26 @@ export class Game {
     else if (this.s.step === 3) { this.after(3, () => { ui.say('……また、二時十七分。', '機関の音が、さっきより弱い。', '夢じゃ、なかったのか。'); }); this.after(9.5, () => { sound.chime(); sound.voice(11, 1.6); }); this.after(11, () => ui.say(...PA3)); }
     else if (this.s.step >= 4 && this.s.step < 6) this.after(20, () => { if (this.s.step >= 4 && this.s.step < 6 && pax.mode === 'off') this.roam(); });
   }
-  private roam(): void { const { pax, ship } = this.d; const c = ship.nodes.filter((n) => !this.d.world.safe(n.p) && Vector3.Distance(n.p, this.pos) > 24); if (c.length) pax.place(c[Math.floor(Math.random() * c.length)].p, 0, 'wander'); }
+  /** 離れた、見えない所から歩き始める。姿を消している間は、誰が呼んでも現れない */
+  private roam(): void {
+    const { pax, ship, world } = this.d; if (this.away) return; const c = ship.nodes.filter((n) => !world.safe(n.p) && !pax.deadEnd(n) && Vector3.Distance(n.p, this.pos) > 24 && this.unseen(n.p));
+    if (c.length) pax.place(c[Math.floor(Math.random() * c.length)].p, 0, 'wander'); else this.after(5, () => { if (this.fading && pax.mode === 'off') this.roam(); });
+  }
+  /** 乗客が姿を消せる場面。船の音を戻し始めてから、汽笛の前まで */
+  private get fading(): boolean { return this.s.step === 4 || this.s.step === 5; }
+  private away = false;
+  /** その場所に乗客が立っていても、今の視点から見えないか。迷うときは「見える」とする */
+  private unseen(p: Vector3): boolean {
+    if (this.hide?.kind === 'curtain' && this.peek <= 0 && this.hide.open < 0.1) return true;
+    const { cam, kit } = this.d, c = cam.position, dx = p.x - c.x, dz = p.z - c.z, l = Math.hypot(dx, dz); if (l > 1 && (dx * Math.sin(cam.rotation.y) + dz * Math.cos(cam.rotation.y)) / l < 0.34) return true;
+    return [0.2, 0.9, 1.7].every((h) => [[0, 0], [0.3, 0], [-0.3, 0], [0, 0.3], [0, -0.3]].every(([x, z]) => kit.blocked([c.x, c.y, c.z], [p.x + x, p.y + h, p.z + z])));
+  }
+  /** 行き止まりで、見られていない間に姿を消す。しばらくは船のどこにもいない */
+  private vanish(): void {
+    const { pax } = this.d, d = Vector3.Distance(pax.pos, this.pos); if (d < AWAY_DIST || !this.unseen(pax.pos)) return;
+    const t = AWAY + Math.random() * AWAY_MORE; pax.off(); this.away = true; this.after(t, () => { this.away = false; if (this.fading && pax.mode === 'off') this.roam(); });
+    if (this.hush > 0.3) this.after(2, () => { this.once('vanish', '……音が、戻った。', 'いなくなった……？'); });
+  }
   /** 段階に合わせて船の状態をそろえる */
   private applyStep(): void {
     const { kit, items, ship, sound, ui } = this.d, s = this.s, st = s.step;
@@ -101,7 +122,7 @@ export class Game {
     this.dawn = st === 8 ? 1 : 0;
     ui.objective([
       '四階のロビーへ行き、自動販売機で飲み物を買う', '自分の寝台（三階・17番）に戻って、カーテンを閉める', '', '四階の案内所へ行き、書き置きを読む',
-      `船の音を戻す　${s.aux ? '✓' : '・'}機関室の2号補機　${s.comp ? '✓' : '・'}甲板の空気圧縮機${s.fuse || s.comp ? '' : '（ヒューズは食堂の配膳台）'}`,
+      `船の音を戻す　${s.aux ? '✓' : '○'}機関室の2号補機　${s.comp ? '✓' : '○'}前部甲板の空気圧縮機${s.fuse || s.comp ? '' : '（ヒューズは食堂の配膳台）'}`,
       '船橋へ上がり、汽笛を鳴らす（外階段は左右の甲板）', '自分の寝台（三階・17番）へ戻る。急いで', '朝まで、カーテンを守る', '前部甲板へ出て、港を見る'][st]);
   }
   private setStep(n: number): void { this.s.step = n; this.save(); this.applyStep(); }
@@ -113,13 +134,13 @@ export class Game {
     for (const h of ship.hides) add(h.kind === 'closet' ? h.exit.add(new Vector3(0, 1.2, 0)).add(h.cam.subtract(h.exit).scale(0.55).multiplyByFloats(1, 0, 1)) : new Vector3((h.cam.x + h.exit.x) / 2, h.cam.y - 0.05, (h.cam.z + h.exit.z) / 2), () => `${h.label}に${h.kind === 'closet' ? '隠れる' : '入る'}`, () => this.enter(h), 1.9, undefined, h.exit);
     add(sp.vend, () => (s().step === 0 ? 'お茶を買う（百円）' : 'お茶は、もう買ってある'), () => { if (s().step !== 0) return; sound.can(sp.vend); this.setStep(1); ui.toast('温かいお茶'); this.firstSight(); });
     add(sp.log, () => (s().step >= 3 ? '書き置きを読む' : '案内所の日誌'), () => { if (s().step < 3) { ui.say('航海日誌だ。勝手に読むものではない。'); return; } ui.read('事務長の書き置き', LOG, () => { this.lock(); if (this.s.step === 3) { this.setStep(4); ui.toast('機関室の鍵'); this.after(1, () => { sound.lampOff(sp.tv); this.flick = 1.2; }); this.after(2.6, () => ui.say('……さっきの、あれのことか。', '船の音を戻せば、来られない。……やるしかない。')); this.after(14, () => { if (this.s.step === 4 && this.d.pax.mode === 'off') this.roam(); }); } }); });
-    add(sp.crewDoor, () => (this.crewOpen ? null : s().step >= 4 ? '鍵を開ける' : '関係者以外立入禁止'), () => { if (s().step < 4) { sound.knock(sp.crewDoor); ui.say('鍵が掛かっている。奥から、機関の音がする。'); return; } this.crewOpen = true; this.d.world.doors.crew = null; sound.door(sp.crewDoor, true); });
+    add(sp.crewDoor, () => (this.crewOpen ? null : s().step >= 4 ? '鍵を開ける' : '乗務員室の扉'), () => { if (s().step < 4) { sound.knock(sp.crewDoor); ui.say('鍵が掛かっている。奥から、機関の音がする。'); return; } this.crewOpen = true; this.d.world.doors.crew = null; sound.door(sp.crewDoor, true); });
     add(sp.ladderLow, () => '非常はしごを上る（後部甲板へ）', () => this.startClimb(true), 1.8);
     add(sp.ladderUp, () => (s().step >= 4 && this.crewOpen ? '非常はしごを下りる（機関室へ）' : '機関室の非常口'), () => { if (s().step >= 4 && this.crewOpen) this.startClimb(false); else { sound.knock(sp.ladderUp); ui.say('内側から、留め金が掛かっている。'); } }, 2);
     add(sp.fuse, () => (s().fuse || s().comp || s().step < 4 ? null : '予備のヒューズを取る'), () => { s().fuse = true; this.save(); this.applyStep(); sound.click(); ui.toast('ヒューズ'); });
     add(sp.aux, () => (s().step < 4 || s().aux ? null : '2号補機を始動する（長押し）'), () => { s().aux = true; this.machine('2号補機が回りだした。ここには、もう来られない。'); }, 2, 3.2);
     add(sp.comp, () => (s().step < 4 || s().comp ? null : s().fuse ? 'ヒューズを替えて始動する（長押し）' : 'ヒューズが飛んでいる'), () => { if (!s().fuse) { ui.say('予備のヒューズが要る。食堂の配膳台だ。'); return; } s().comp = true; this.machine('圧縮機が動きだした。この周りは、もう静かにならない。'); }, 2, 3.2);
-    add(sp.whistle, () => (s().step === 5 ? '汽笛を鳴らす' : s().step === 4 ? '汽笛のひも' : null), () => { if (s().step === 5) this.blow(); else ui.say('空気の圧力がない。補機と圧縮機を先に回すのだ。'); }, 2.1);
+    add(sp.whistle, () => (s().step === 5 ? '汽笛を鳴らす' : s().step === 4 ? '汽笛のひも' : null), () => { if (s().step === 5) this.blow(); else ui.say('空気の圧力がない。先に補機と圧縮機を回さないと。'); }, 2.1);
     add(sp.chart, () => '海図を見る', () => ui.read('海図', CHART, () => this.lock()));
     add(sp.board, () => '船内案内図を見る', () => ui.map(ship, this.pos), 2.2);
     add(sp.tap, () => '蛇口', () => { sound.click(); ui.say('水は出る。鏡は曇っていて、自分の後ろがよく見えない。'); }, 1.6);
@@ -170,12 +191,12 @@ export class Game {
     if (f.t - dt < 2 && f.t >= 2) { pax.place(ship.node('c5'), Math.PI, 'script'); pax.speed = 1.6; pax.path = [ship.node('c3').clone(), new Vector3(c.x + 0.1, 0, c.z - 0.1)]; ui.say('カーテンを、内側から握る。'); } if (f.t > 8 && pax.mode === 'script') pax.yaw = Math.PI;
     const on = P.find(([a, l]) => f.t > a && f.t < a + l); if (on) { if (f.last !== on[0]) { f.last = on[0]; sound.cloth(h.cam, 2.4); sound.creak(h.cam, 1, 'near'); if (on[0] === 23.5) sound.breath(pax.pos); } f.pull += dt * (e && f.grip > 0 ? -0.8 : 0.62); this.fear = 0.35; } else f.pull -= dt * 0.7;
     f.pull = clamp(f.pull, 0, 1.01); f.grip = clamp(f.grip + dt * (e ? -0.17 : 0.32)); h.open = f.pull * 0.55 + (on ? Math.sin(this.time * 31) * 0.012 : 0); h.open = Math.max(0, h.open); h.want = h.open;
-    const all = this.s.keeps.length === KEEPS.length && f.t > 20; ui.setBar(f.grip, '握る力'); ui.setPrompt(on ? '<kbd>E</kbd>引かれている。握り返す' : all ? '<kbd>R</kbd>笛を吹いて、答える' : '<kbd>E</kbd>握る（力は、離すと戻る）');
+    const all = this.s.keeps.length === KEEPS.length && f.t > 20; ui.setBar(f.grip, '握る力'); ui.setPrompt(on ? '<kbd>E</kbd>引かれている。握り返す' : all ? '<kbd>R</kbd>笛を吹いて、答える' : '<kbd>E</kbd>握る（離すと力が戻る）');
     if (all && this.keys.has('KeyR')) { f.active = false; this.answer(); return; }
     if (f.pull >= 1) { f.active = false; this.caught(); return; }
     if (f.t > 44) { f.active = false; this.busy = true; ui.setBar(null); h.want = h.open = 0; ui.say('……手が、離れた。'); pax.path = [c.clone(), ship.node('c3').clone(), ship.node('c5').clone()]; this.after(6, () => pax.off()); this.after(8, () => this.morning(false)); }
   }
-  private answer(): void { const { ui, sound, pax } = this.d; this.busy = true; ui.setBar(null); ui.setPrompt(''); this.fear = 0; sound.pea(null); this.mine.want = 0; this.after(2.5, () => ui.say('「聞こえています」', '「あなたの笛は、聞こえています」')); this.after(9, () => sound.pea(pax.pos, 0.7)); this.after(11, () => ui.say('カーテンの向こうで、長く、息を吐く音がした。', '「……ああ。よかった」')); this.after(12, () => sound.breath(pax.pos)); this.after(19, () => { pax.off(); this.morning(true); }); }
+  private answer(): void { const { ui, sound, pax } = this.d; this.busy = true; ui.setBar(null); ui.setPrompt(''); this.fear = 0; sound.pea(null); this.mine.want = 0; this.after(2.5, () => ui.say('「聞こえています」', '「あなたの笛は、聞こえています」')); this.after(9, () => sound.pea(pax.pos, 0.7)); this.after(11, () => ui.say('カーテンの向こうで、長く息を吐く音がした。', '「……ああ。よかった」')); this.after(12, () => sound.breath(pax.pos)); this.after(19, () => { pax.off(); this.morning(true); }); }
   private morning(good: boolean): void {
     const { ui, sound, pax, ship } = this.d; ui.fade(1, 3); this.after(3.2, () => { this.hushForce = 0; this.s.good = good; this.setStep(8); sound.knock(null, 1.4); }); this.after(7, () => { const h = this.mine; h.open = h.want = 0; this.busy = false; this.hide = h; this.yaw = h.yaw; ui.fade(0, 4); sound.chime(); sound.voice(good ? 14 : 10, 1.6); sound.crowd(); ui.say(...(good ? PA_TRUE : PA_END)); if (good) { pax.place(new Vector3(0, 3.2, 28.6), 0, 'stand'); } });
     void ship;
@@ -183,7 +204,7 @@ export class Game {
   private ending(): void {
     if (this.ended) return; this.ended = true; const { ui, sound } = this.d; const good = !!this.s.good; this.after(good ? 5 : 3, () => { ui.fade(1, 4); sound.whistle(); });
     if (good) ui.say('港の灯りのほうへ、手を振っている。', '岸壁で、誰かが手を振り返した。'); else ui.say('港が見える。'); this.after(good ? 9.5 : 7.5, () => {
-      this.playing = false; document.exitPointerLock?.(); ui.hud(false); ui.card(`<div>${good ? '岸壁には、背の曲がった人がひとり、朝の六時から立っていたという。\n毎年、この日だけ。\n\n<b>二等寝台　　おかえり</b>' : `下船のとき、係の人が言った。\n「忘れもの、ありませんでしたか」\n寝台の棚には、${this.s.keeps.length ? `${this.s.keeps.length}つの品が残っていた。` : '何もなかった。'}\n船の中には、まだ誰かの持ち物がある。\n\n<b>二等寝台　　定刻入港</b>`}<br><button>はじめに戻る</button></div>`);
+      this.playing = false; document.exitPointerLock?.(); ui.hud(false); ui.card(`<div>${good ? '岸壁には、背の曲がった人がひとり、朝の六時から立っていたという。\n毎年、この日だけ。\n\n<b>二等寝台　　おかえり</b>' : `下船のとき、係の人が言った。\n「忘れもの、ありませんでしたか」\n寝台の棚には、${this.s.keeps.length ? `忘れものが${this.s.keeps.length}つ残っていた。` : '何もなかった。'}\n船の中には、まだ誰かの持ち物がある。\n\n<b>二等寝台　　定刻入港</b>`}<br><button>タイトルに戻る</button></div>`);
       const b = document.querySelector<HTMLButtonElement>('.cards button')!; b.onclick = () => { try { localStorage.removeItem(KEY); } catch { /* 何もしない */ } location.reload(); }; b.focus(); });
   }
   private caught(): void {
@@ -203,10 +224,10 @@ export class Game {
   }
   private closeModal(): void { this.keys.clear(); this.d.ui.close(); this.lock(); }
   private torch(): void { if (this.hide) return; this.light = !this.light; this.d.sound.click(); }
-  private pause(): void { const { ui } = this.d; if (ui.modal) return; this.keys.clear(); const m = ui.open('pause', `<h2>休止中</h2><div class="row"><button data-x>続ける</button><button data-t>題名に戻る</button></div>${ui.settingsHtml()}`); ui.bindSettings(m); ui.button(m, '[data-x]', () => this.closeModal()); ui.button(m, '[data-t]', () => location.reload()); }
+  private pause(): void { const { ui } = this.d; if (ui.modal) return; this.keys.clear(); const m = ui.open('pause', `<h2>一時停止中</h2><div class="row"><button data-x>続ける</button><button data-t>タイトルに戻る</button></div>${ui.settingsHtml()}`); ui.bindSettings(m); ui.button(m, '[data-x]', () => this.closeModal()); ui.button(m, '[data-t]', () => location.reload()); }
   private readPad(dt: number): void {
     const p = navigator.getGamepads?.().find((g) => g?.connected && g.mapping === 'standard'); if (!p) return; const dz = (v: number): number => (Math.abs(v) < 0.16 ? 0 : (v - Math.sign(v) * 0.16) / 0.84), b = p.buttons.map((x) => x.pressed), was = this.pad; this.pad = b; const hit = (i: number): boolean => b[i] && !was[i];
-    const { ui, sound } = this.d; if (b.some(Boolean) || p.axes.some((v) => Math.abs(v) > 0.4)) ui.pad = true; if (b.some((v, i) => v && !was[i])) { sound.wake(); this.after(0.6, () => { if (sound.blocked) ui.toast('音が止められています。キーかマウスを一度押してください'); }); }
+    const { ui, sound } = this.d; if (b.some(Boolean) || p.axes.some((v) => Math.abs(v) > 0.4)) ui.pad = true; if (b.some((v, i) => v && !was[i])) { sound.wake(); this.after(0.6, () => { if (sound.blocked) ui.toast('音が再生できません。画面をクリックするか、キーを押してください'); }); }
     if (!this.playing || ui.modal) { const st = (i: number): number => (Math.abs(p.axes[i]) > 0.6 ? Math.sign(p.axes[i]) : 0), sy = st(1), sx = st(0); const dy = (hit(13) ? 1 : 0) - (hit(12) ? 1 : 0) || (sy !== this.navWas.y ? sy : 0), dx = (hit(15) ? 1 : 0) - (hit(14) ? 1 : 0) || (sx !== this.navWas.x ? sx : 0); this.navWas = { x: sx, y: sy }; if (dy || dx) ui.nav(dy, dx); if (hit(0) && document.activeElement instanceof HTMLInputElement) { if (document.activeElement.type === 'checkbox') document.activeElement.click(); return; } if (hit(0) || (hit(1) && this.playing) || (hit(9) && this.playing)) { const f = document.activeElement; if (hit(0) && f instanceof HTMLButtonElement) f.click(); else if (this.playing) this.closeModal(); else document.querySelector<HTMLButtonElement>('.modal button,.cards button')?.click(); } return; }
     this.move.x += dz(p.axes[0]); this.move.y -= dz(p.axes[1]); this.look.x += dz(p.axes[2]) * Math.abs(dz(p.axes[2])) * 2.9 * dt; this.look.y += dz(p.axes[3]) * Math.abs(dz(p.axes[3])) * 2.1 * dt;
     for (const [i, k] of [[0, 'KeyE'], [3, 'KeyR'], [4, 'KeyQ'], [5, 'Space']] as const) { if (hit(i)) this.keys.add(k); else if (!b[i] && was[i]) this.keys.delete(k); } if (b[10] || b[7] || b[1]) this.run = true; if (hit(2)) this.torch(); if (hit(8)) ui.map(this.d.ship, this.pos); if (hit(9)) this.pause();
@@ -231,7 +252,7 @@ export class Game {
         this.stamina = clamp(this.stamina + (run ? -dt / (this.s.step === 6 ? 16 : 7) : dt / 9)); if (this.stamina <= 0) { this.tired = true; } if (this.tired && this.stamina > 0.35) this.tired = false; this.run = run;
       } else { this.stamina = clamp(this.stamina + dt / 5); this.run = false; if (this.stamina > 0.35) this.tired = false; }
       if (this.s.step === 6 && pax.mode === 'wander' && !this.hide && pax.blind < 0) { pax.mode = 'chase'; pax.hunt = true; }
-      const cl = this.climb; pax.update(dt, { pos: cl ? ship.spot[cl.up === cl.t > 1.7 ? 'climbUp' : 'climbLow'] : this.pos, hide: this.hide, running: this.run, moving, light: this.light, climbing: !!cl }); if (!this.fin.active) this.interact(dt);
+      const cl = this.climb; pax.fades = this.fading; pax.update(dt, { pos: cl ? ship.spot[cl.up === cl.t > 1.7 ? 'climbUp' : 'climbLow'] : this.pos, hide: this.hide, running: this.run, moving, light: this.light, climbing: !!cl }); if (this.fading && !this.busy && pax.resting) this.vanish(); if (!this.fin.active) this.interact(dt);
       if (this.fin.active) this.runFinale(dt, k.has('KeyE'));
       if (this.s.step === 8 && !this.hide && this.pos.z > 21) this.ending();
       ui.update(dt);
@@ -266,7 +287,7 @@ export class Game {
     this.holdT = 0; ui.setBar(this.stamina < 0.98 && (this.run || this.tired) ? this.stamina : null, this.tired ? '息が切れた' : ''); if (best && edge) { k.delete('KeyE'); best.act(); }
   }
   private searched = false; private dared = -9;
-  private peekHint(exit = false): string { return this.peeking ? '<kbd>Q</kbd>離すと、顔を引っこめる' : `${exit ? '<kbd>E</kbd>カーテンを開けて出る　' : ''}<kbd>Q</kbd>押している間、隙間から覗く`; }
+  private peekHint(exit = false): string { return this.peeking ? '<kbd>Q</kbd>離すと顔を引っ込める' : `${exit ? '<kbd>E</kbd>カーテンを開けて出る　' : ''}<kbd>Q</kbd>押している間、隙間から覗く`; }
   /** 見つかった。乗客が開けるところを見せてから捕まる */
   private discover(h: Hide): void { const { sound, pax } = this.d; this.notice = 0; pax.find(); this.fear = 0.9; h.want = 0.55; if (h.kind === 'closet') sound.creak(h.cam, 1.4, 'near'); else sound.cloth(h.cam, 1.6); sound.breath(pax.pos); }
   private render(dt: number, ship: Ship): void {
