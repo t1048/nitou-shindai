@@ -232,7 +232,7 @@ export class Game {
   private interact(dt: number): void {
     const { ui, pax, sound, world } = this.d, k = this.keys; const e = k.has('KeyE'), edge = e && !this.held; this.held = e;
     if (this.climb) { ui.setPrompt(''); ui.setBar(null); return; }
-    if (this.busy) { ui.setPrompt(this.visiting ? this.peekHint() : ''); ui.setBar(null); if (this.visiting && this.peek > 0.8 && pax.leaning) this.once('face', '……顔が、見えない。'); return; }
+    if (this.busy) { ui.setPrompt(''); ui.setBar(null); if (this.visiting && this.peek > 0.8 && pax.leaning) this.once('face', '……顔が、見えない。'); return; }
     if (this.hide) {
       const h = this.hide, here = pax.mode === 'wait' && pax.hideTarget === h, dist = Vector3.Distance(pax.pos, h.front), near = here && dist < 7, look = here && pax.searching;
       if (here && pax.phase === 'found') { ui.setPrompt(''); ui.setBar(null); return; }
